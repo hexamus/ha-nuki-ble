@@ -1,0 +1,58 @@
+# Protocol notes
+
+Notes gathered while porting, with their sources. "Checked on hardware" is
+recorded per item once tested on a real lock.
+
+## Smart Lock Ultra / 5th generation (incl. Smart Lock Pro 5th gen)
+
+Source: I-Connect/NukiBleEsp32 (`NukiBle.cpp`), cross-checked with pyNukiBT.
+
+- Same cryptography as generations 1–4: X25519 key exchange, HSalsa20 to
+  derive the long term key, XSalsa20-Poly1305 (`crypto_secretbox`) with a
+  24-byte nonce, CRC-16/CCITT-FALSE inside the plaintext.
+- Pairing service `a92ee300-5501-11e4-916c-0800200c9a66`, characteristic
+  `a92ee301-…` (generations 1–4: `a92ee100-…`/`a92ee101-…`).
+- Pairing: request public key → send public key → challenge → authenticator
+  (HMAC-SHA256 over both public keys and the challenge) → the lock answers with
+  *Authorization Info* (0x004C) → **encrypted** *Authorization Data* (app id,
+  32-byte name, 4-byte security PIN), sent with auth id `0x7FFFFFFF` on the
+  pairing characteristic → encrypted *Authorization ID* (auth id + 16-byte
+  uuid). No authorization-id confirmation step, no client type.
+- Commands that carry the security PIN send it as **uint32** (6 digits) instead
+  of uint16.
+- Keypad message layouts are the same as on other locks: code uint32, name 20
+  bytes, validity dates, weekday bits, time window.
+
+## List requests (keypad codes, authorizations)
+
+Source: NukiBleEsp32 `retrieveKeypadEntries`, `isExpectedResponse`.
+
+Challenge → request (offset uint16, count uint16, nonce, PIN) → the lock sends
+a count message (0x0044 / 0x0027), then one entry message per item (0x0045 /
+0x000A), possibly followed by a status. `nuki_ble_lib` ends the list when the
+announced number of entries has arrived or a status is received, and raises
+`IncompleteListError` if the lock goes quiet before that.
+
+## Advertisements
+
+- iBeacon (manufacturer 76, type 0x02); bit 0 of the last byte (signal power)
+  is set when the lock state changed and has not been read yet.
+- In pairing mode, the pairing service UUID appears in the advertisement.
+- To check on hardware: the beacon proximity UUID of a 5th generation lock.
+
+## pyNukiBT 0.0.20: issues found (to report / fix upstream)
+
+1. `async_timeout` is imported but not declared as a dependency (works inside
+   Home Assistant only because HA installs it).
+2. `_send_encrypted_command` logs the whole payload at INFO level, which
+   includes the security PIN and keypad codes. `nuki_ble_lib` masks them with a
+   logging filter until this is fixed upstream.
+3. `_send_command(response_retry=0)` is treated as "use the default" (3)
+   because of `if not response_retry`.
+4. `pair()` reads `self._const` before connecting, so it fails unless the
+   caller connected first.
+5. No support for the keypad and authorization list messages (0x0009, 0x0027,
+   0x0042–0x0047); the single `expected_response` mechanism cannot collect a
+   count message followed by entries.
+6. Keypad and authorization names are decoded strictly; the Keypad 2.0 can leave
+   non-UTF-8 bytes in the padding (already handled for log entries).

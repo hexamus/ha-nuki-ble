@@ -1,0 +1,158 @@
+"""CLI, credentials file, scanner parsing, log redaction and activity log."""
+
+from __future__ import annotations
+
+import json
+import logging
+import stat
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+import nuki_ble_lib.scanner as scanner
+from nuki_ble_lib import Credentials, redact
+from nuki_ble_lib.cli import main
+from nuki_ble_lib.redact import install_log_redaction
+
+from .conftest import ADDRESS
+from .fake_lock import keypad_code
+
+PIN = "123456"
+
+
+@pytest.fixture
+def cli_env(tmp_path, monkeypatch, paired, ble_device):
+    """Credentials saved in a temporary file, PIN in the environment, BLE faked."""
+    path = paired.save(tmp_path / "lock.json")
+
+    async def _find(_address, timeout=20.0):
+        return ble_device
+
+    monkeypatch.setattr(scanner, "find_ble_device", _find)
+    monkeypatch.setenv("NUKI_BLE_PIN", PIN)
+    return path
+
+
+async def _run(*argv: str) -> int:
+    # main() calls asyncio.run(); run it in a worker thread from the async test.
+    import asyncio
+
+    return await asyncio.to_thread(main, list(argv))
+
+
+def test_credentials_file_is_private(tmp_path):
+    creds = Credentials.new(ADDRESS)
+    path = creds.save(tmp_path / "sub" / "c.json")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert Credentials.load(path) == creds
+    shown = json.dumps(creds.redacted())
+    assert creds.client_private_key not in shown
+
+
+def test_client_name_limit():
+    with pytest.raises(ValueError):
+        Credentials.new(ADDRESS, "x" * 33)
+
+
+async def test_cli_keypad_list_hides_codes(cli_env, lock, capsys):
+    lock.keypad_codes = [keypad_code(1, 382915, "Family")]
+    assert await _run("keypad-list", "--credentials", str(cli_env), "--json") == 0
+    out = capsys.readouterr().out
+    rows = json.loads(out)
+    assert rows[0]["name"] == "Family"
+    assert "code" not in rows[0]
+    assert "382915" not in out
+    assert PIN not in out
+
+
+async def test_cli_keypad_list_show_codes(cli_env, lock, capsys):
+    lock.keypad_codes = [keypad_code(1, 382915, "Family")]
+    assert await _run("keypad-list", "--credentials", str(cli_env), "--show-codes") == 0
+    assert "382915" in capsys.readouterr().out
+
+
+async def test_cli_state(cli_env, capsys):
+    assert await _run("state", "--credentials", str(cli_env), "--json") == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["lock_state"] == "LOCKED"
+    assert data["config"]["firmware"] == "5.10.6"
+
+
+async def test_cli_wrong_pin(cli_env, monkeypatch, capsys):
+    monkeypatch.setenv("NUKI_BLE_PIN", "999999")
+    assert await _run("auth-list", "--credentials", str(cli_env)) == 3
+    err = capsys.readouterr().err
+    assert "K_ERROR_BAD_PIN" in err
+    assert "999999" not in err
+
+
+def test_cli_has_no_lock_action_commands():
+    from nuki_ble_lib.cli import build_parser
+
+    commands = build_parser()._subparsers._group_actions[0].choices
+    assert not {"lock", "unlock", "unlatch", "open"} & set(commands)
+
+
+async def test_log_keypad_action(paired, lock, ble_device):
+    lock.log_entries = [
+        {
+            "index": 10,
+            "timestamp": datetime(2026, 12, 4, 9, 30, 0),
+            "auth_id": (0x22).to_bytes(4, "little"),
+            "name": "Keypad",
+            "type": "KEYPAD_ACTION",
+            "data": {"lock_action": "UNLOCK", "source": 0, "completion_status": "SUCCESS", "code_id": 7},
+        }
+    ]
+    device = paired.device(ble_device=ble_device)
+    entries = await device.request_log(int(PIN), count=5)
+    assert entries[0].type == "KEYPAD_ACTION"
+    assert entries[0].keypad_code_id == 7
+    assert entries[0].data["completion_status"] == "SUCCESS"
+
+
+def test_parse_advertisement_pairing_ultra():
+    adv = SimpleNamespace(
+        service_uuids=[], service_data={"a92ee300-5501-11e4-916c-0800200c9a66": b"\x00"}, manufacturer_data={}, rssi=-60
+    )
+    parsed = scanner.parse_advertisement(ADDRESS, "Nuki_ABC", adv)
+    assert parsed.pairing_mode
+    assert parsed.kind == "smart lock ultra / 5th gen"
+
+
+def test_parse_beacon_state_changed():
+    uuid = bytes.fromhex("a92ee200550111e4916c0800200c9a66")
+    data = bytes([0x02, 0x15]) + uuid + b"\x00\x01\x00\x02" + bytes([0xC5])
+    assert scanner.parse_beacon({76: data}) == (True, True)
+    assert scanner.parse_beacon({76: data[:-1] + bytes([0xC4])}) == (True, False)
+    assert scanner.parse_beacon({}) == (False, None)
+
+
+def test_parse_advertisement_ignores_other_devices():
+    adv = SimpleNamespace(service_uuids=[], service_data={}, manufacturer_data={}, rssi=-50)
+    assert scanner.parse_advertisement(ADDRESS, "Speaker", adv) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Sending encrypted command: 01020304 REQUEST_KEYPAD_CODES {'offset': 0, 'security_pin': 123456}",
+        "Container(code_id=1, code=123456, name='x')",
+        "security_pin = 123456",
+        '{"code": "123456"}',
+    ],
+)
+def test_redact(text):
+    assert "123456" not in redact(text)
+
+
+def test_redact_keeps_code_id():
+    assert redact("code_id=7") == "code_id=7"
+
+
+def test_log_filter(caplog):
+    install_log_redaction()
+    caplog.set_level(logging.INFO)
+    logging.getLogger("pyNukiBT.nuki").info("payload %s", {"security_pin": 654321})
+    assert "654321" not in caplog.text
