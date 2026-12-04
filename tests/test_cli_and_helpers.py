@@ -254,3 +254,36 @@ async def test_cli_refuses_unmanaged_codes(cli_env, lock, capsys):
     assert "HA-" in capsys.readouterr().err
     assert lock.keypad_codes[0]["enabled"] == 1
     assert len(lock.keypad_codes) == 1
+
+
+async def test_cli_bad_pin_format_fails_before_connecting(cli_env, monkeypatch, capsys, fake_ble):
+    before = len(fake_ble)
+    monkeypatch.setenv("NUKI_BLE_PIN", "&é\"'(-")
+    assert await _run("keypad-list", "--credentials", str(cli_env)) == 2
+    err = capsys.readouterr().err
+    assert "digits only" in err
+    assert "&é" not in err
+    monkeypatch.setenv("NUKI_BLE_PIN", "12345")
+    assert await _run("keypad-list", "--credentials", str(cli_env)) == 2
+    assert "received 5" in capsys.readouterr().err
+    assert len(fake_ble) == before  # no connection was made
+
+
+async def test_cli_retries_failed_connection_once(cli_env, lock, monkeypatch, capsys):
+    import pyNukiBT.nuki
+    from bleak import BleakError
+
+    from .fake_lock import FakeClient
+
+    calls = {"n": 0}
+
+    async def _flaky(_client_cls, _device, _name, *args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise BleakError("device disappeared")
+        return FakeClient(lock)
+
+    monkeypatch.setattr(pyNukiBT.nuki, "establish_connection", _flaky)
+    assert await _run("state", "--credentials", str(cli_env), "--json") == 0
+    assert "retrying" in capsys.readouterr().err
+    assert calls["n"] == 2

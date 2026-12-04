@@ -66,11 +66,13 @@ def validate_security_pin(pin: int | str, ultra: bool) -> int:
     The value is never included in the error message.
     """
     text = str(pin).strip()
+    # The value is never shown; its length helps to spot a typing mistake
+    # (e.g. an AZERTY keyboard without Shift gives &é"'(- instead of digits).
     if not text.isdigit():
-        raise ValueError("The security PIN must contain digits only")
+        raise ValueError(f"The security PIN must contain digits only (received {len(text)} characters, not all digits)")
     if ultra:
         if len(text) != 6:
-            raise ValueError("The security PIN of this lock has 6 digits")
+            raise ValueError(f"The security PIN of this lock has 6 digits (received {len(text)})")
         return int(text)
     value = int(text)
     if not 0 <= value <= 0xFFFF:
