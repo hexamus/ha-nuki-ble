@@ -23,6 +23,18 @@ Source: I-Connect/NukiBleEsp32 (`NukiBle.cpp`), cross-checked with pyNukiBT.
 - Keypad message layouts are the same as on other locks: code uint32, name 20
   bytes, validity dates, weekday bits, time window.
 
+## Checked on hardware (Smart Lock Pro 5th gen, firmware 5.10.6, Keypad 2.0)
+
+- Ultra pairing with the 6-digit PIN works with pyNukiBT 0.0.20.
+- Keyturner states, config, authorization list, keypad code list and activity
+  log are read correctly.
+- Undocumented trailing bytes: keyturner states +2, config +1, each
+  authorization entry +5. Meaning unknown; ignored.
+- The Keypad 2.0 authorization has type **5** (documented types: 0-3).
+- The lock clock (`current_time`, log timestamps) is in **UTC**.
+- Keypad codes without a weekday restriction are stored with all 7 days set.
+- Keypad code ids start at 8192 (0x2000) on this lock.
+
 ## List requests (keypad codes, authorizations)
 
 Source: NukiBleEsp32 `retrieveKeypadEntries`, `isExpectedResponse`.

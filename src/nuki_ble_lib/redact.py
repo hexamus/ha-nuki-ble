@@ -44,7 +44,25 @@ class RedactingFilter(logging.Filter):
         return True
 
 
+class ExtraBytesFilter(logging.Filter):
+    """Hide pyNukiBT's "unexpected message length" warnings unless debugging.
+
+    5th generation / Ultra locks append undocumented bytes to several
+    messages (keyturner states, config, authorization entries). Parsing is not
+    affected; the warning is kept for protocol debugging only.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not str(record.msg).startswith("Got unexpected message length"):
+            return True
+        if logging.getLogger("nuki_ble_lib").isEnabledFor(logging.DEBUG):
+            record.levelno, record.levelname = logging.DEBUG, "DEBUG"
+            return True
+        return False
+
+
 _FILTER = RedactingFilter()
+_EXTRA_BYTES_FILTER = ExtraBytesFilter()
 
 
 def install_log_redaction() -> None:
@@ -57,3 +75,5 @@ def install_log_redaction() -> None:
         logger = logging.getLogger(name)
         if _FILTER not in logger.filters:
             logger.addFilter(_FILTER)
+        if name.startswith("pyNukiBT") and _EXTRA_BYTES_FILTER not in logger.filters:
+            logger.addFilter(_EXTRA_BYTES_FILTER)

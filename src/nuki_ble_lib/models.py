@@ -29,6 +29,17 @@ def _time(value: Any) -> time | None:
         return None
 
 
+# Authorization types; 5 is not in the documentation (0-3) and is what a
+# Keypad 2.0 reports on a 5th generation lock (checked on hardware).
+_ID_TYPES = {0: "APP", 1: "BRIDGE", 2: "FOB", 3: "KEYPAD", 5: "KEYPAD_2"}
+
+
+def _id_type(value: Any) -> str:
+    if isinstance(value, int) and not isinstance(value, str) and value in _ID_TYPES:
+        return _ID_TYPES[value]
+    return str(value)
+
+
 def _str(value: Any) -> str:
     return str(value) if value is not None else ""
 
@@ -125,7 +136,7 @@ class AuthorizationEntry:
     def from_container(cls, c: Any) -> AuthorizationEntry:
         return cls(
             auth_id=int.from_bytes(c.auth_id, "little"),
-            id_type=_str(c.id_type),
+            id_type=_id_type(c.id_type),
             name=_str(c.name),
             enabled=bool(c.enabled),
             remote_allowed=bool(c.remote_allowed),

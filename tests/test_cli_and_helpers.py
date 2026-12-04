@@ -189,3 +189,18 @@ async def test_cli_pair_ultra_without_pin(tmp_path, monkeypatch, fake_ble, ble_d
     assert await _run("pair", "--address", ADDRESS, "--credentials", str(path), "--yes") == 2
     assert "6-digit" in capsys.readouterr().err
     assert not path.exists()
+
+
+def test_extra_bytes_warning_hidden(caplog):
+    install_log_redaction()
+    caplog.set_level(logging.WARNING)
+    logging.getLogger("nuki_ble_lib").setLevel(logging.WARNING)
+    logging.getLogger("pyNukiBT.nuki").warning("Got unexpected message length for command CONFIG. Got 1 unknown bytes")
+    assert "unexpected message length" not in caplog.text
+
+
+def test_keypad2_authorization_type():
+    from nuki_ble_lib.models import _id_type
+
+    assert _id_type(5) == "KEYPAD_2"
+    assert _id_type("APP") == "APP"
