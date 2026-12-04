@@ -35,6 +35,19 @@ Source: I-Connect/NukiBleEsp32 (`NukiBle.cpp`), cross-checked with pyNukiBT.
 - Keypad codes without a weekday restriction are stored with all 7 days set.
 - Keypad code ids start at 8192 (0x2000) on this lock.
 
+## Keypad code changes
+
+- 0x0041 Add Keypad Code has no "enabled" field: new codes are enabled.
+  Answer: 0x0042 Keypad Code ID (then a status) per NukiBleEsp32; the library
+  also accepts a bare status and finds the new id by reading the list.
+- 0x0046 Update Keypad Code resends every field (including the code), so an
+  update starts from the entry read from the lock.
+- 0x0047 Remove Keypad Code: code id, nonce, PIN; answered by a status.
+- Validity dates are in UTC. To check on hardware: whether the daily time
+  window and the weekdays are in UTC or local time.
+- Writes are sent once (the challenge nonce is single use) and confirmed by
+  reading the list back.
+
 ## List requests (keypad codes, authorizations)
 
 Source: NukiBleEsp32 `retrieveKeypadEntries`, `isExpectedResponse`.

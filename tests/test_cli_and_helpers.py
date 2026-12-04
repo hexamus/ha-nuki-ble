@@ -204,3 +204,53 @@ def test_keypad2_authorization_type():
 
     assert _id_type(5) == "KEYPAD_2"
     assert _id_type("APP") == "APP"
+
+
+async def test_cli_keypad_write_scenario(cli_env, lock, capsys):
+    lock.keypad_codes = [keypad_code(8192, 382915, "Family")]
+    cred = ["--credentials", str(cli_env)]
+    assert (
+        await _run(
+            "keypad-add",
+            *cred,
+            "--json",
+            "--name",
+            "HA-Test",
+            "--from",
+            "2027-01-01T08:00+01:00",
+            "--until",
+            "2027-01-02T19:00+01:00",
+            "--weekdays",
+            "sat,sun",
+            "--window",
+            "08:00-19:00",
+        )
+        == 0
+    )
+    created = json.loads(capsys.readouterr().out)
+    assert created["name"] == "HA-Test"
+    assert created["allowed_from"] == "2027-01-01T07:00:00+00:00"
+    assert created["weekdays"] == ["saturday", "sunday"]
+    assert created["from_time"] == "08:00"
+    code_id = str(created["code_id"])
+
+    assert await _run("keypad-disable", *cred, "--id", code_id, "--json") == 0
+    assert json.loads(capsys.readouterr().out)["enabled"] is False
+    assert await _run("keypad-update", *cred, "--id", code_id, "--name", "HA-Test2", "--no-window", "--json") == 0
+    updated = json.loads(capsys.readouterr().out)
+    assert updated["name"] == "HA-Test2"
+    assert updated["from_time"] is None
+    assert "code" not in updated
+    assert await _run("keypad-delete", *cred, "--id", code_id, "--yes") == 0
+    assert [c["code_id"] for c in lock.keypad_codes] == [8192]
+
+
+async def test_cli_refuses_unmanaged_codes(cli_env, lock, capsys):
+    lock.keypad_codes = [keypad_code(8192, 382915, "Family")]
+    cred = ["--credentials", str(cli_env)]
+    assert await _run("keypad-disable", *cred, "--id", "8192") == 2
+    assert await _run("keypad-delete", *cred, "--id", "8192", "--yes") == 2
+    assert await _run("keypad-add", *cred, "--name", "Guest") == 2
+    assert "HA-" in capsys.readouterr().err
+    assert lock.keypad_codes[0]["enabled"] == 1
+    assert len(lock.keypad_codes) == 1

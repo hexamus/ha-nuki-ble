@@ -14,6 +14,7 @@ import hmac
 import os
 from dataclasses import dataclass, field
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 
 import nacl.secret
@@ -31,7 +32,9 @@ PAIRING_CHAR = C.BLE_PAIRING_CHAR
 KEYTURNER_CHAR = C.BLE_CHAR
 PAIRING_AUTH_ID = b"\x7f\xff\xff\xff"
 
-NO_DATE = datetime(2000, 1, 1, 0, 0, 0)
+# The lock encodes "no date" as all zeros.
+NO_DATE = SimpleNamespace(year=0, month=0, day=0, hour=0, minute=0, second=0)
+WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
 def _weekdays(days: list[str] | None = None) -> dict[str, int]:
@@ -105,6 +108,9 @@ class FakeUltraLock:
         self.clients: dict[bytes, _Client] = {}
         self.lock_actions: list[Any] = []
         self.received: list[Any] = []
+        self.reply_code_id = True  # answer Add Keypad Code with 0x0042 (else only a status)
+        self.status_accepted_first = False  # send ACCEPTED before COMPLETED
+        self._next_code_id = 0x2000
 
     # -------------------------------------------------------------- framing
 
@@ -232,6 +238,11 @@ class FakeUltraLock:
                 return [self._error(box, auth_id, err, msg.command)]
             return [out(CMD.CONFIG, self.config())]
 
+        if msg.command in (CMD.ADD_KEYPAD_CODE, CMD.UPDATE_KEYPAD_CODE, CMD.REMOVE_KEYPAD_CODE):
+            if err := self._check(client, p, with_pin=True):
+                return [self._error(box, auth_id, err, msg.command)]
+            return self._keypad_write(msg.command, p, out, box, auth_id)
+
         if msg.command == CMD.LOCK_ACTION:
             self.lock_actions.append(p.lock_action)
             return [out(CMD.STATUS, {"status": "COMPLETED"})]
@@ -267,6 +278,69 @@ class FakeUltraLock:
             return replies
 
         raise AssertionError(f"unexpected command {msg.command}")
+
+    # ------------------------------------------------------- keypad writes
+
+    def _status(self, out) -> list[tuple[str, bytes]]:
+        replies = []
+        if self.status_accepted_first:
+            replies.append(out(CMD.STATUS, {"status": "ACCEPTED"}))
+        replies.append(out(CMD.STATUS, {"status": "COMPLETED"}))
+        return replies
+
+    @staticmethod
+    def _stored_validity(p: Any) -> dict[str, Any]:
+        def date(value):
+            return value if value is not None else NO_DATE
+
+        return {
+            "time_limited": p.time_limited,
+            "allowed_from_date": date(p.allowed_from_date),
+            "allowed_until_date": date(p.allowed_until_date),
+            "allowed_weekdays": {d: p.allowed_weekdays[d] for d in WEEKDAY_NAMES},
+            "allowed_from_time": {"hour": p.allowed_from_time.hour, "minute": p.allowed_from_time.minute},
+            "allowed_until_time": {"hour": p.allowed_until_time.hour, "minute": p.allowed_until_time.minute},
+        }
+
+    def _find_code(self, code_id: int) -> dict[str, Any] | None:
+        return next((c for c in self.keypad_codes if isinstance(c, dict) and c["code_id"] == code_id), None)
+
+    def _keypad_write(self, command, p, out, box, auth_id) -> list[tuple[str, bytes]]:
+        text = str(p.code) if command != CMD.REMOVE_KEYPAD_CODE else ""
+        if command != CMD.REMOVE_KEYPAD_CODE and (len(text) != 6 or "0" in text or text.startswith("12")):
+            return [self._error(box, auth_id, "K_ERROR_CODE_INVALID", command)]
+
+        if command == CMD.ADD_KEYPAD_CODE:
+            if any(isinstance(c, dict) and c["code"] == p.code for c in self.keypad_codes):
+                return [self._error(box, auth_id, "K_ERROR_CODE_ALREADY_EXISTS", command)]
+            used = {c["code_id"] for c in self.keypad_codes if isinstance(c, dict)}
+            code_id = self._next_code_id
+            while code_id in used:
+                code_id += 1
+            self._next_code_id = code_id + 1
+            self.keypad_codes.append(
+                {
+                    "code_id": code_id,
+                    "code": p.code,
+                    "name": p.name,
+                    "enabled": 1,
+                    "date_created": datetime(2026, 12, 5, 9, 0, 0),
+                    "date_last_active": NO_DATE,
+                    "lock_count": 0,
+                    **self._stored_validity(p),
+                }
+            )
+            replies = [out(CMD.KEYPAD_CODE_ID, {"code_id": code_id})] if self.reply_code_id else []
+            return replies + self._status(out)
+
+        entry = self._find_code(p.code_id)
+        if entry is None:
+            return [self._error(box, auth_id, "K_ERROR_BAD_PARAMETER", command)]
+        if command == CMD.REMOVE_KEYPAD_CODE:
+            self.keypad_codes.remove(entry)
+            return self._status(out)
+        entry.update({"code": p.code, "name": p.name, "enabled": p.enabled, **self._stored_validity(p)})
+        return self._status(out)
 
     # ---------------------------------------------------------------- data
 

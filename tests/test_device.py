@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from pyNukiBT import NukiErrorException
@@ -74,7 +74,7 @@ async def test_keypad_codes(paired, lock, ble_device):
     assert codes[1].name == "HA-Delivery"
     assert codes[1].validity.time_limited
     assert codes[1].validity.weekdays == ["friday"]
-    assert codes[1].validity.allowed_until == datetime(2026, 12, 5, 18, 0)
+    assert codes[1].validity.allowed_until == datetime(2026, 12, 5, 18, 0, tzinfo=UTC)
     # The code is kept for later updates, but hidden from repr and default dicts.
     assert codes[0].code == 382915
     assert "382915" not in repr(codes[0])

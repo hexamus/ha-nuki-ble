@@ -8,10 +8,17 @@ explicitly asked for.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, time
+from datetime import UTC, datetime, time
 from typing import Any
 
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _utc(value: datetime | None) -> datetime | None:
+    """The lock clock is UTC: attach the timezone to dates read from it."""
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC)
 
 
 def _weekdays(bits: Any) -> list[str]:
@@ -57,13 +64,16 @@ class Validity:
 
     @classmethod
     def from_container(cls, c: Any) -> Validity:
+        midnight = time(0, 0)
+        no_window = _time(c.allowed_from_time) in (None, midnight) and _time(c.allowed_until_time) in (None, midnight)
         return cls(
             time_limited=bool(c.time_limited),
-            allowed_from=c.allowed_from_date,
-            allowed_until=c.allowed_until_date,
+            allowed_from=_utc(c.allowed_from_date),
+            allowed_until=_utc(c.allowed_until_date),
             weekdays=_weekdays(c.allowed_weekdays),
-            from_time=_time(c.allowed_from_time),
-            until_time=_time(c.allowed_until_time),
+            # 00:00-00:00 is how the lock stores "no daily time window".
+            from_time=None if no_window else _time(c.allowed_from_time),
+            until_time=None if no_window else _time(c.allowed_until_time),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -96,8 +106,8 @@ class KeypadCode:
             code_id=c.code_id,
             name=_str(c.name),
             enabled=bool(c.enabled),
-            created=c.date_created,
-            last_active=c.date_last_active,
+            created=_utc(c.date_created),
+            last_active=_utc(c.date_last_active),
             lock_count=c.lock_count,
             validity=Validity.from_container(c),
             code=c.code,
@@ -140,8 +150,8 @@ class AuthorizationEntry:
             name=_str(c.name),
             enabled=bool(c.enabled),
             remote_allowed=bool(c.remote_allowed),
-            created=c.date_created,
-            last_active=c.date_last_active,
+            created=_utc(c.date_created),
+            last_active=_utc(c.date_last_active),
             lock_count=c.lock_count,
             validity=Validity.from_container(c),
         )
@@ -181,7 +191,7 @@ class LogEntry:
                 data[key] = _str(value) if not isinstance(value, (int, bool)) else value
         return cls(
             index=c.index,
-            timestamp=c.timestamp,
+            timestamp=_utc(c.timestamp),
             auth_id=int.from_bytes(c.auth_id, "little"),
             name=_str(c.name),
             type=_str(c.type),
@@ -252,7 +262,7 @@ class LockStatus:
             last_lock_action=_str(state["last_lock_action"]),
             last_lock_action_trigger=_str(state["last_lock_action_trigger"]),
             last_lock_action_completion_status=_str(state["last_lock_action_completion_status"]),
-            current_time=state["current_time"],
+            current_time=_utc(state["current_time"]),
         )
 
     def as_dict(self) -> dict[str, Any]:

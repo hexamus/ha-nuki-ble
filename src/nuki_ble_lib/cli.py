@@ -1,7 +1,9 @@
 """Command line tool ``nuki-ble``: pair with a Nuki lock and read it.
 
-Read only, apart from ``pair`` (which adds one authorization to the lock).
-There is no command that locks, unlocks or opens the door.
+Read only, apart from ``pair`` (which adds one authorization to the lock) and
+the ``keypad-add/update/enable/disable/delete`` commands, which only touch
+keypad codes whose name starts with "HA-". There is no command that locks,
+unlocks or opens the door.
 
 The security PIN is read from the ``NUKI_BLE_PIN`` environment variable or
 asked interactively; it is never accepted as a command line argument (it would
@@ -17,6 +19,7 @@ import json
 import logging
 import os
 import sys
+from datetime import datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +28,8 @@ from pyNukiBT import NukiErrorException
 
 from . import __version__
 from .credentials import DEFAULT_CLIENT_NAME, Credentials
+from .device import WriteNotConfirmedError
+from .keypad import MANAGED_PREFIX, UnmanagedCodeError, parse_weekdays
 from .redact import install_log_redaction
 
 PIN_ENV = "NUKI_BLE_PIN"
@@ -197,7 +202,18 @@ async def cmd_keypad_list(args: argparse.Namespace) -> int:
     if args.json:
         _print_json(rows)
     else:
-        columns = ["code_id", "name", "enabled", "time_limited", "allowed_from", "allowed_until", "weekdays", "created"]
+        columns = [
+            "code_id",
+            "name",
+            "enabled",
+            "time_limited",
+            "allowed_from",
+            "allowed_until",
+            "weekdays",
+            "from_time",
+            "until_time",
+            "created",
+        ]
         if args.show_codes:
             columns.insert(2, "code")
         print(_table(rows, columns))
@@ -223,6 +239,105 @@ async def cmd_log(args: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------ keypad writes
+
+
+def _parse_datetime(text: str) -> datetime:
+    """ISO date/time; without a timezone it is the local time of this machine."""
+    value = datetime.fromisoformat(text)
+    return value if value.tzinfo else value.astimezone()
+
+
+def _parse_window(text: str) -> tuple[time, time]:
+    try:
+        start, end = text.split("-", 1)
+        return time.fromisoformat(start.strip()), time.fromisoformat(end.strip())
+    except ValueError as exc:
+        raise ValueError("--window expects HH:MM-HH:MM") from exc
+
+
+def _validity_changes(args: argparse.Namespace) -> dict[str, Any]:
+    changes: dict[str, Any] = {}
+    if getattr(args, "no_dates", False):
+        changes.update(valid_from=None, valid_until=None)
+    if args.valid_from:
+        changes["valid_from"] = _parse_datetime(args.valid_from)
+    if args.valid_until:
+        changes["valid_until"] = _parse_datetime(args.valid_until)
+    if getattr(args, "all_days", False):
+        changes["weekdays"] = None
+    if args.weekdays:
+        changes["weekdays"] = parse_weekdays(args.weekdays.split(","))
+    if getattr(args, "no_window", False):
+        changes.update(window_from=None, window_until=None)
+    if args.window:
+        changes["window_from"], changes["window_until"] = _parse_window(args.window)
+    return changes
+
+
+def _print_code(code: Any, args: argparse.Namespace, show_code: bool) -> None:
+    data = code.as_dict(include_code=show_code)
+    if args.json:
+        _print_json(data)
+    else:
+        for key, value in data.items():
+            print(f"{key}: {value}")
+
+
+async def _keypad_write(args: argparse.Namespace, action) -> Any:
+    creds = _load(args)
+    pin = _read_pin()
+    async with _session(creds.address, args) as ble_device:
+        device = creds.device(ble_device=ble_device)
+        try:
+            return await action(device, pin)
+        finally:
+            await device.disconnect()
+
+
+async def cmd_keypad_add(args: argparse.Namespace) -> int:
+    changes = _validity_changes(args)
+    created = await _keypad_write(
+        args,
+        lambda device, pin: device.add_keypad_code(pin, args.name, args.code, **changes),
+    )
+    print("Keypad code added (new codes are enabled).", file=sys.stderr)
+    # The code was just created by the user: show it once so it can be used.
+    _print_code(created, args, show_code=True)
+    return 0
+
+
+async def cmd_keypad_update(args: argparse.Namespace) -> int:
+    changes = _validity_changes(args)
+    if args.name:
+        changes["name"] = args.name
+    if args.code:
+        changes["code"] = args.code
+    if not changes:
+        raise ValueError("Nothing to change")
+    updated = await _keypad_write(args, lambda device, pin: device.update_keypad_code(pin, args.id, **changes))
+    _print_code(updated, args, show_code=bool(args.code))
+    return 0
+
+
+async def cmd_keypad_enable(args: argparse.Namespace) -> int:
+    enabled = args.command == "keypad-enable"
+    updated = await _keypad_write(args, lambda device, pin: device.set_keypad_code_enabled(pin, args.id, enabled))
+    _print_code(updated, args, show_code=False)
+    return 0
+
+
+async def cmd_keypad_delete(args: argparse.Namespace) -> int:
+    if not args.yes:
+        answer = input(f"Delete keypad code {args.id}? [y/N] ").strip().lower()
+        if answer not in ("y", "yes", "o", "oui"):
+            print("Cancelled.", file=sys.stderr)
+            return 1
+    await _keypad_write(args, lambda device, pin: device.delete_keypad_code(pin, args.id))
+    print(f"Keypad code {args.id} deleted.")
+    return 0
+
+
 async def cmd_info(args: argparse.Namespace) -> int:
     _print_json(Credentials.load(_credentials_path(args)).redacted())
     return 0
@@ -234,8 +349,8 @@ async def cmd_info(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="nuki-ble",
-        description="Unofficial tool to pair with and read a Nuki lock over Bluetooth LE. "
-        "Read only: it has no lock/unlock/open command.",
+        description="Unofficial tool to pair with a Nuki lock over Bluetooth LE, read it and manage "
+        f'the keypad codes whose name starts with "{MANAGED_PREFIX}". It has no lock/unlock/open command.',
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--debug", action="store_true", help="protocol logs (PINs and codes are masked)")
@@ -274,6 +389,37 @@ def build_parser() -> argparse.ArgumentParser:
     log = sub.add_parser("log", help="recent activity log entries (needs the PIN)", parents=[common])
     log.add_argument("--count", type=int, default=20)
     log.set_defaults(func=cmd_log)
+
+    managed = f'only codes whose name starts with "{MANAGED_PREFIX}"'
+    validity = argparse.ArgumentParser(add_help=False)
+    validity.add_argument("--from", dest="valid_from", help="valid from (ISO, e.g. 2026-12-24T08:00; local time)")
+    validity.add_argument("--until", dest="valid_until", help="valid until (ISO; local time)")
+    validity.add_argument("--weekdays", help="allowed days, e.g. mon,tue,sat")
+    validity.add_argument("--window", help="daily time window HH:MM-HH:MM (sent as is, lock clock)")
+
+    add = sub.add_parser("keypad-add", help=f"add a keypad code ({managed})", parents=[common, validity])
+    add.add_argument("--name", required=True, help=f'name, must start with "{MANAGED_PREFIX}" (max 20 bytes)')
+    add.add_argument("--code", help="6 digits 1-9, not starting with 12 (default: random)")
+    add.set_defaults(func=cmd_keypad_add)
+
+    update = sub.add_parser("keypad-update", help=f"change a keypad code ({managed})", parents=[common, validity])
+    update.add_argument("--id", type=int, required=True, help="code id (see keypad-list)")
+    update.add_argument("--name")
+    update.add_argument("--code", help="new code")
+    update.add_argument("--no-dates", action="store_true", help="remove the date limits")
+    update.add_argument("--all-days", action="store_true", help="remove the weekday limit")
+    update.add_argument("--no-window", action="store_true", help="remove the time window")
+    update.set_defaults(func=cmd_keypad_update)
+
+    for name, verb in (("keypad-enable", "enable"), ("keypad-disable", "disable")):
+        toggle = sub.add_parser(name, help=f"{verb} a keypad code ({managed})", parents=[common])
+        toggle.add_argument("--id", type=int, required=True)
+        toggle.set_defaults(func=cmd_keypad_enable)
+
+    delete = sub.add_parser("keypad-delete", help=f"delete a keypad code ({managed})", parents=[common])
+    delete.add_argument("--id", type=int, required=True)
+    delete.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    delete.set_defaults(func=cmd_keypad_delete)
     return parser
 
 
@@ -294,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     except NukiErrorException as exc:
         print(f"Error reported by the lock: {exc.error_code} (command {exc.command})", file=sys.stderr)
         return 3
-    except (LookupError, ValueError, TimeoutError, BleakError) as exc:
+    except (LookupError, ValueError, TimeoutError, BleakError, UnmanagedCodeError, WriteNotConfirmedError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 

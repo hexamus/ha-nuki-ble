@@ -5,8 +5,15 @@ ronengr). The list requests follow the flow used by I-Connect/NukiBleEsp32
 (MIT, (c) 2024 I-Connect): challenge, request with security PIN, then a count
 message followed by one message per entry (and possibly a final status).
 
-Safety: lock actions (lock, unlock, unlatch…) are refused unless the device is
-created with ``allow_lock_actions=True``. Nothing in this module calls them.
+Safety:
+
+- lock actions (lock, unlock, unlatch…) are refused unless the device is
+  created with ``allow_lock_actions=True``. Nothing in this module calls them;
+- keypad codes are changed or removed only if their name starts with
+  ``HA-`` (:data:`nuki_ble_lib.keypad.MANAGED_PREFIX`), unless the caller
+  passes ``allow_unmanaged=True``;
+- write commands are sent once, never retried blindly: the result is checked
+  by reading the list again.
 """
 
 from __future__ import annotations
@@ -20,6 +27,7 @@ from typing import Any
 from pyNukiBT import NukiConst, NukiDevice, NukiErrorException
 
 from .const import extend_const
+from .keypad import CodeSettings, KeypadCodeError, UnmanagedCodeError, generate_code, is_managed_name
 from .models import AuthorizationEntry, KeypadCode, LockStatus, LogEntry
 from .redact import install_log_redaction
 
@@ -40,6 +48,14 @@ class LockActionsDisabledError(RuntimeError):
 
 class IncompleteListError(TimeoutError):
     """Raised when a list request ends before all announced entries arrived."""
+
+
+class WriteNotConfirmedError(RuntimeError):
+    """The lock accepted a change but reading it back does not show it."""
+
+
+DEFAULT_COMMAND_TIMEOUT = 15.0
+"""Seconds to wait for the answer to a write command."""
 
 
 def validate_security_pin(pin: int | str, ultra: bool) -> int:
@@ -113,14 +129,47 @@ class _ListCollector:
                 ) from exc
 
 
+@dataclass
+class _ResponseWaiter:
+    """Waits for the final answer to one command (ignoring an ACCEPTED status)."""
+
+    wanted: tuple[Any, ...]
+    status_cmd: Any
+    result: tuple[Any, Any] | None = None
+    error: BaseException | None = None
+    done: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def handles(self, command: Any) -> bool:
+        return command in self.wanted
+
+    def feed(self, command: Any, payload: Any) -> None:
+        if command == self.status_cmd and str(payload["status"]) == "ACCEPTED":
+            return
+        if self.result is None:
+            self.result = (command, payload)
+        self.done.set()
+
+    def fail(self, error: BaseException) -> None:
+        self.error = error
+        self.done.set()
+
+    async def wait(self, timeout: float) -> tuple[Any, Any]:
+        await asyncio.wait_for(self.done.wait(), timeout)
+        if self.error is not None:
+            raise self.error
+        assert self.result is not None
+        return self.result
+
+
 class NukiBleDevice(NukiDevice):
     """pyNukiBT device with keypad and authorization reading and a lock-action guard."""
 
     def __init__(self, *args: Any, allow_lock_actions: bool = False, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._allow_lock_actions = allow_lock_actions
-        self._collector: _ListCollector | None = None
+        self._collector: _ListCollector | _ResponseWaiter | None = None
         self.list_timeout = DEFAULT_LIST_TIMEOUT
+        self.command_timeout = DEFAULT_COMMAND_TIMEOUT
 
     # ------------------------------------------------------------------ basics
 
@@ -279,6 +328,145 @@ class NukiBleDevice(NukiDevice):
         security_pin = validate_security_pin(security_pin, ultra=self.is_ultra)
         entries = await self.request_log_entries(security_pin, sort_order=0x01, count=count, start_index=start_index)
         return [LogEntry.from_container(entry) for entry in entries]
+
+    # ----------------------------------------------------------- keypad writes
+
+    async def _command_with_pin(
+        self, command: str, payload: dict[str, Any], security_pin: int, wanted: tuple[str, ...]
+    ) -> tuple[Any, Any]:
+        """Challenge, then send ``command`` once and wait for its answer.
+
+        The command is not retried: the challenge nonce is single-use, so a
+        resend could only fail, and the caller checks the outcome by reading.
+        """
+        commands = self._const.NukiCommand
+        async with self._operation_lock:
+            nonce = await self._challenge()
+            waiter = _ResponseWaiter(
+                wanted=tuple(getattr(commands, name) for name in wanted),
+                status_cmd=commands.STATUS,
+            )
+            self._collector = waiter
+            try:
+                await self._send_encrypted_command(
+                    getattr(commands, command),
+                    {**payload, "nonce": nonce, "security_pin": security_pin},
+                )
+                return await waiter.wait(self.command_timeout)
+            finally:
+                self._collector = None
+
+    async def _keypad_codes_by_id(self, security_pin: int) -> dict[int, KeypadCode]:
+        return {code.code_id: code for code in await self.request_keypad_codes(security_pin)}
+
+    async def add_keypad_code(
+        self,
+        security_pin: int,
+        name: str,
+        code: int | None = None,
+        *,
+        valid_from: Any = None,
+        valid_until: Any = None,
+        weekdays: list[str] | None = None,
+        window_from: Any = None,
+        window_until: Any = None,
+        allow_unmanaged: bool = False,
+    ) -> KeypadCode:
+        """Add a keypad code (0x0041) and return it as stored by the lock.
+
+        A random valid code is generated when ``code`` is None. New codes are
+        enabled (the command has no "enabled" field).
+        """
+        await self.connect()
+        security_pin = validate_security_pin(security_pin, ultra=self.is_ultra)
+        existing = await self._keypad_codes_by_id(security_pin)
+        if code is None:
+            code = generate_code(c.code for c in existing.values())
+        settings = CodeSettings(
+            name=name.strip(),
+            code=code,
+            valid_from=valid_from,
+            valid_until=valid_until,
+            weekdays=weekdays,
+            window_from=window_from,
+            window_until=window_until,
+        ).validate(managed=not allow_unmanaged)
+        if any(c.code == settings.code for c in existing.values()):
+            raise KeypadCodeError("This code is already used by another keypad code")
+        if any(c.name == settings.name for c in existing.values()):
+            raise KeypadCodeError(f"A keypad code named {settings.name!r} already exists")
+
+        command, payload = await self._command_with_pin(
+            "ADD_KEYPAD_CODE", settings.add_payload(), security_pin, ("KEYPAD_CODE_ID", "STATUS")
+        )
+        code_id = payload["code_id"] if command == self._const.NukiCommand.KEYPAD_CODE_ID else None
+
+        after = await self._keypad_codes_by_id(security_pin)
+        if code_id is None:
+            new_ids = [i for i in after if i not in existing and after[i].name == settings.name]
+            code_id = new_ids[0] if len(new_ids) == 1 else None
+        if code_id is None or code_id not in after:
+            raise WriteNotConfirmedError("The new keypad code is not in the list read back from the lock")
+        return after[code_id]
+
+    async def update_keypad_code(
+        self,
+        security_pin: int,
+        code_id: int,
+        *,
+        allow_unmanaged: bool = False,
+        **changes: Any,
+    ) -> KeypadCode:
+        """Change a keypad code (0x0046). Fields not given keep their value.
+
+        ``changes`` may hold: name, code, enabled, valid_from, valid_until,
+        weekdays, window_from, window_until (None clears a restriction).
+        """
+        allowed = {"name", "code", "enabled", "valid_from", "valid_until", "weekdays", "window_from", "window_until"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise TypeError(f"Unknown fields: {', '.join(sorted(unknown))}")
+        await self.connect()
+        security_pin = validate_security_pin(security_pin, ultra=self.is_ultra)
+        existing = await self._keypad_codes_by_id(security_pin)
+        current = existing.get(code_id)
+        if current is None:
+            raise KeypadCodeError(f"No keypad code with id {code_id}")
+        if not allow_unmanaged and not is_managed_name(current.name):
+            raise UnmanagedCodeError(f"Keypad code {code_id} was not created by this integration")
+
+        base = CodeSettings.from_code(current)
+        merged = {**base.__dict__, **changes}
+        settings = CodeSettings(**merged).validate(managed=not allow_unmanaged)
+        if "code" in changes and any(c.code == settings.code and i != code_id for i, c in existing.items()):
+            raise KeypadCodeError("This code is already used by another keypad code")
+
+        await self._command_with_pin("UPDATE_KEYPAD_CODE", settings.update_payload(code_id), security_pin, ("STATUS",))
+        after = await self._keypad_codes_by_id(security_pin)
+        updated = after.get(code_id)
+        if updated is None or updated.name != settings.name or updated.enabled != settings.enabled:
+            raise WriteNotConfirmedError("The change is not visible in the list read back from the lock")
+        return updated
+
+    async def set_keypad_code_enabled(
+        self, security_pin: int, code_id: int, enabled: bool, *, allow_unmanaged: bool = False
+    ) -> KeypadCode:
+        return await self.update_keypad_code(security_pin, code_id, enabled=enabled, allow_unmanaged=allow_unmanaged)
+
+    async def delete_keypad_code(self, security_pin: int, code_id: int, *, allow_unmanaged: bool = False) -> None:
+        """Remove a keypad code (0x0047)."""
+        await self.connect()
+        security_pin = validate_security_pin(security_pin, ultra=self.is_ultra)
+        existing = await self._keypad_codes_by_id(security_pin)
+        current = existing.get(code_id)
+        if current is None:
+            raise KeypadCodeError(f"No keypad code with id {code_id}")
+        if not allow_unmanaged and not is_managed_name(current.name):
+            raise UnmanagedCodeError(f"Keypad code {code_id} was not created by this integration")
+        await self._command_with_pin("REMOVE_KEYPAD_CODE", {"code_id": code_id}, security_pin, ("STATUS",))
+        after = await self._keypad_codes_by_id(security_pin)
+        if code_id in after:
+            raise WriteNotConfirmedError("The keypad code is still in the list read back from the lock")
 
     async def read_status(self) -> LockStatus:
         """Read the keyturner states (and the config when it changed). Read only."""

@@ -96,6 +96,15 @@ def _extended_class(base_cls: type) -> type:
             )
 
         @functools.cached_property
+        def RemoveKeypadCode(self):  # noqa: N802
+            """0x0047 Remove Keypad Code."""
+            return Struct(
+                "code_id" / Int16ul,
+                "nonce" / Bytes(32),
+                "security_pin" / self.NukiSecurityPinDataType,
+            )
+
+        @functools.cached_property
         def message_types(self):
             types = dict(super().message_types)
             types.update(
@@ -104,6 +113,8 @@ def _extended_class(base_cls: type) -> type:
                     self.NukiCommand.KEYPAD_CODE_COUNT: self.KeypadCodeCount,
                     self.NukiCommand.KEYPAD_CODE: KeypadCodeEntry,
                     self.NukiCommand.KEYPAD_CODE_ID: self.KeypadCodeId,
+                    self.NukiCommand.UPDATE_KEYPAD_CODE: self.UpdatedKeypadCode,
+                    self.NukiCommand.REMOVE_KEYPAD_CODE: self.RemoveKeypadCode,
                     self.NukiCommand.REQUEST_AUTHORIZATION_ENTRIES: self.RequestAuthorizationEntries,
                     self.NukiCommand.AUTHORIZATION_ENTRY_COUNT: self.AuthorizationEntryCount,
                     self.NukiCommand.AUTHORIZATION_ENTRY: AuthorizationEntry,
