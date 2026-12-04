@@ -17,8 +17,29 @@ codes and authorizations, keeps PINs and codes out of logs, and refuses lock
 actions by default. The `nuki-ble` command line tool uses it to test a lock
 from any Linux machine with Bluetooth, outside Home Assistant.
 
+Debian 12+/Ubuntu 23.04+ refuse `pip install` into the system Python
+(PEP 668): use a virtual environment or pipx.
+
 ```bash
-pip install "git+https://github.com/hexamus/Nuki_hub_HA"
+sudo apt install -y python3-venv git bluez
+```
+
+```bash
+python3 -m venv ~/.venvs/nuki-ble
+```
+
+```bash
+~/.venvs/nuki-ble/bin/pip install "git+https://github.com/hexamus/ha-nuki-ble"
+```
+
+```bash
+~/.venvs/nuki-ble/bin/nuki-ble --help
+```
+
+Or with pipx:
+
+```bash
+pipx install "git+https://github.com/hexamus/ha-nuki-ble"
 ```
 
 ```bash
