@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import stat
@@ -26,10 +27,11 @@ def cli_env(tmp_path, monkeypatch, paired, ble_device):
     """Credentials saved in a temporary file, PIN in the environment, BLE faked."""
     path = paired.save(tmp_path / "lock.json")
 
-    async def _find(_address, timeout=20.0):
-        return ble_device
+    @contextlib.asynccontextmanager
+    async def _session(_address, timeout=20.0):
+        yield ble_device
 
-    monkeypatch.setattr(scanner, "find_ble_device", _find)
+    monkeypatch.setattr(scanner, "ble_device_session", _session)
     monkeypatch.setenv("NUKI_BLE_PIN", PIN)
     return path
 
@@ -156,3 +158,34 @@ def test_log_filter(caplog):
     caplog.set_level(logging.INFO)
     logging.getLogger("pyNukiBT.nuki").info("payload %s", {"security_pin": 654321})
     assert "654321" not in caplog.text
+
+
+async def test_cli_pair(tmp_path, monkeypatch, fake_ble, lock, ble_device, capsys):
+    @contextlib.asynccontextmanager
+    async def _session(_address, timeout=20.0):
+        yield ble_device
+
+    monkeypatch.setattr(scanner, "ble_device_session", _session)
+    monkeypatch.setenv("NUKI_BLE_PIN", PIN)
+    path = tmp_path / "new.json"
+    assert await _run("pair", "--address", ADDRESS, "--credentials", str(path), "--yes", "--name", "HA test") == 0
+    creds = Credentials.load(path)
+    assert creds.paired
+    assert creds.device_type == "SMARTLOCK_ULTRA"
+    assert lock.paired_name == "HA test"
+    assert PIN not in path.read_text()
+    assert PIN not in capsys.readouterr().out
+
+
+async def test_cli_pair_ultra_without_pin(tmp_path, monkeypatch, fake_ble, ble_device, capsys):
+    @contextlib.asynccontextmanager
+    async def _session(_address, timeout=20.0):
+        yield ble_device
+
+    monkeypatch.setattr(scanner, "ble_device_session", _session)
+    monkeypatch.delenv("NUKI_BLE_PIN", raising=False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    path = tmp_path / "new.json"
+    assert await _run("pair", "--address", ADDRESS, "--credentials", str(path), "--yes") == 2
+    assert "6-digit" in capsys.readouterr().err
+    assert not path.exists()

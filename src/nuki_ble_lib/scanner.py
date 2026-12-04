@@ -10,6 +10,8 @@ it also advertises its pairing service: ``a92ee100-…`` for generations 1 to 4,
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -91,10 +93,39 @@ async def discover(timeout: float = 10.0) -> list[NukiAdvertisement]:
 
 
 async def find_ble_device(address: str, timeout: float = 20.0) -> Any:
-    """Return the bleak ``BLEDevice`` for ``address`` (needed to connect)."""
+    """Return the bleak ``BLEDevice`` for ``address`` (scan stopped afterwards).
+
+    On BlueZ, prefer :func:`ble_device_session`: once the scan stops, BlueZ
+    forgets unpaired devices and connecting fails with "device disappeared".
+    """
     from bleak import BleakScanner
 
     device = await BleakScanner.find_device_by_address(address, timeout=timeout)
     if device is None:
         raise LookupError(f"Device {address} not seen within {timeout:.0f} s")
     return device
+
+
+@contextlib.asynccontextmanager
+async def ble_device_session(address: str, timeout: float = 20.0) -> AsyncIterator[Any]:
+    """Scan until ``address`` is seen and keep scanning while the block runs.
+
+    Yields the bleak ``BLEDevice``. Keeping the scanner running is what Home
+    Assistant does too: BlueZ then keeps the device known while the
+    connection is being established.
+    """
+    from bleak import BleakScanner
+
+    wanted = address.upper()
+    seen: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+
+    def _callback(device: Any, _adv: Any) -> None:
+        if device.address.upper() == wanted and not seen.done():
+            seen.set_result(device)
+
+    async with BleakScanner(detection_callback=_callback):
+        try:
+            device = await asyncio.wait_for(seen, timeout)
+        except TimeoutError as exc:
+            raise LookupError(f"Device {address} not seen within {timeout:.0f} s") from exc
+        yield device

@@ -45,13 +45,16 @@ def _table(rows: list[dict[str, Any]], columns: list[str]) -> str:
     return "\n".join(lines)
 
 
-def _read_pin() -> str:
+def _read_pin(optional: bool = False) -> str:
     pin = os.environ.get(PIN_ENV)
     if pin:
         return pin
     if not sys.stdin.isatty():
+        if optional:
+            return ""
         raise SystemExit(f"Security PIN required: set {PIN_ENV} or run interactively")
-    return getpass.getpass("Security PIN of the lock: ")
+    prompt = "Security PIN of the lock" + (" (empty for generations 1-4): " if optional else ": ")
+    return getpass.getpass(prompt)
 
 
 def _credentials_path(args: argparse.Namespace) -> Path:
@@ -72,11 +75,11 @@ def _load(args: argparse.Namespace) -> Credentials:
     return creds
 
 
-async def _device(creds: Credentials, args: argparse.Namespace):
-    from .scanner import find_ble_device
+def _session(address: str, args: argparse.Namespace):
+    """Scan until the lock is seen, and keep scanning while talking to it."""
+    from . import scanner
 
-    ble_device = await find_ble_device(creds.address, timeout=args.timeout)
-    return creds.device(ble_device=ble_device)
+    return scanner.ble_device_session(address, timeout=args.timeout)
 
 
 # ------------------------------------------------------------------ commands
@@ -96,8 +99,6 @@ async def cmd_scan(args: argparse.Namespace) -> int:
 
 
 async def cmd_pair(args: argparse.Namespace) -> int:
-    from .scanner import find_ble_device
-
     if not args.address:
         raise SystemExit("--address is required to pair")
     path = _credentials_path(args)
@@ -116,14 +117,18 @@ async def cmd_pair(args: argparse.Namespace) -> int:
             print("Cancelled.", file=sys.stderr)
             return 1
     creds = Credentials.new(args.address, args.name)
-    ble_device = await find_ble_device(creds.address, timeout=args.timeout)
-    device = creds.device(ble_device=ble_device)
-    try:
-        await device.connect()
-        pin = _read_pin() if device.is_ultra else None
-        result = await device.pair(security_pin=pin)
-    finally:
-        await device.disconnect()
+    # Ask for the PIN before connecting: the pairing mode only lasts a few minutes.
+    pin = _read_pin(optional=True) or None
+    print("Waiting for the lock…", file=sys.stderr)
+    async with _session(creds.address, args) as ble_device:
+        device = creds.device(ble_device=ble_device)
+        try:
+            await device.connect()
+            if device.is_ultra and pin is None:
+                raise ValueError("This lock (5th generation / Ultra) needs its 6-digit security PIN to pair")
+            result = await device.pair(security_pin=pin)
+        finally:
+            await device.disconnect()
     creds.update_from_pairing(result, device)
     saved = creds.save(path)
     print(f"Paired. Credentials saved to {saved} (mode 0600, keep this file private).")
@@ -132,12 +137,13 @@ async def cmd_pair(args: argparse.Namespace) -> int:
 
 async def cmd_state(args: argparse.Namespace) -> int:
     creds = _load(args)
-    device = await _device(creds, args)
-    try:
-        status = await device.read_status()
-        config = device.config or {}
-    finally:
-        await device.disconnect()
+    async with _session(creds.address, args) as ble_device:
+        device = creds.device(ble_device=ble_device)
+        try:
+            status = await device.read_status()
+            config = device.config or {}
+        finally:
+            await device.disconnect()
     data = status.as_dict()
     if config:
         firmware = config.get("firmware_version")
@@ -164,11 +170,12 @@ async def cmd_state(args: argparse.Namespace) -> int:
 async def cmd_auth_list(args: argparse.Namespace) -> int:
     creds = _load(args)
     pin = _read_pin()
-    device = await _device(creds, args)
-    try:
-        entries = await device.request_authorizations(pin)
-    finally:
-        await device.disconnect()
+    async with _session(creds.address, args) as ble_device:
+        device = creds.device(ble_device=ble_device)
+        try:
+            entries = await device.request_authorizations(pin)
+        finally:
+            await device.disconnect()
     rows = [e.as_dict() for e in entries]
     if args.json:
         _print_json(rows)
@@ -180,11 +187,12 @@ async def cmd_auth_list(args: argparse.Namespace) -> int:
 async def cmd_keypad_list(args: argparse.Namespace) -> int:
     creds = _load(args)
     pin = _read_pin()
-    device = await _device(creds, args)
-    try:
-        codes = await device.request_keypad_codes(pin)
-    finally:
-        await device.disconnect()
+    async with _session(creds.address, args) as ble_device:
+        device = creds.device(ble_device=ble_device)
+        try:
+            codes = await device.request_keypad_codes(pin)
+        finally:
+            await device.disconnect()
     rows = [c.as_dict(include_code=args.show_codes) for c in codes]
     if args.json:
         _print_json(rows)
@@ -199,11 +207,12 @@ async def cmd_keypad_list(args: argparse.Namespace) -> int:
 async def cmd_log(args: argparse.Namespace) -> int:
     creds = _load(args)
     pin = _read_pin()
-    device = await _device(creds, args)
-    try:
-        entries = await device.request_log(pin, count=args.count)
-    finally:
-        await device.disconnect()
+    async with _session(creds.address, args) as ble_device:
+        device = creds.device(ble_device=ble_device)
+        try:
+            entries = await device.request_log(pin, count=args.count)
+        finally:
+            await device.disconnect()
     rows = [e.as_dict() for e in entries]
     if args.json:
         _print_json(rows)
