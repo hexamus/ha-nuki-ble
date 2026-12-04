@@ -287,3 +287,23 @@ async def test_cli_retries_failed_connection_once(cli_env, lock, monkeypatch, ca
     assert await _run("state", "--credentials", str(cli_env), "--json") == 0
     assert "retrying" in capsys.readouterr().err
     assert calls["n"] == 2
+
+
+def test_pin_with_leading_zero():
+    from nuki_ble_lib import validate_security_pin
+
+    assert validate_security_pin("012345", ultra=True) == 12345
+    # Already converted to a number (CLI, then library): still accepted.
+    assert validate_security_pin(12345, ultra=True) == 12345
+    with pytest.raises(ValueError):
+        validate_security_pin("12345", ultra=True)
+    with pytest.raises(ValueError):
+        validate_security_pin(1_000_000, ultra=True)
+
+
+async def test_cli_pin_with_leading_zero(cli_env, lock, monkeypatch, capsys):
+    lock.security_pin = 12345
+    monkeypatch.setenv("NUKI_BLE_PIN", "012345")
+    lock.keypad_codes = [keypad_code(8192, 382915, "Family")]
+    assert await _run("keypad-list", "--credentials", str(cli_env), "--json") == 0
+    assert json.loads(capsys.readouterr().out)[0]["name"] == "Family"

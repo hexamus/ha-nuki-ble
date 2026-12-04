@@ -65,6 +65,15 @@ def validate_security_pin(pin: int | str, ultra: bool) -> int:
     Older locks and the Opener: 1 to 65535 (sent as uint16).
     The value is never included in the error message.
     """
+    if isinstance(pin, int) and not isinstance(pin, bool):
+        # Already converted: a 6-digit PIN may start with 0 (012345 -> 12345),
+        # so check the range instead of the number of digits.
+        if ultra:
+            if not 0 <= pin <= 999_999:
+                raise ValueError("The security PIN of this lock has 6 digits")
+        elif not 0 <= pin <= 0xFFFF:
+            raise ValueError("The security PIN of this lock has at most 4 digits")
+        return pin
     text = str(pin).strip()
     # The value is never shown; its length helps to spot a typing mistake
     # (e.g. an AZERTY keyboard without Shift gives &é"'(- instead of digits).
