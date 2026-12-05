@@ -43,8 +43,10 @@ Source: I-Connect/NukiBleEsp32 (`NukiBle.cpp`), cross-checked with pyNukiBT.
 - 0x0046 Update Keypad Code resends every field (including the code), so an
   update starts from the entry read from the lock.
 - 0x0047 Remove Keypad Code: code id, nonce, PIN; answered by a status.
-- Validity dates are in UTC. To check on hardware: whether the daily time
-  window and the weekdays are in UTC or local time.
+- Validity dates are in UTC; the daily time window and the weekdays are in
+  the lock's local time (checked on hardware: dates sent as 07:00/18:00 UTC
+  and a window sent as 08:00-09:00 are shown by the Nuki app as 08:00/19:00
+  and 08:00-09:00 in winter, CET).
 - Writes are sent once (the challenge nonce is single use) and confirmed by
   reading the list back.
 
