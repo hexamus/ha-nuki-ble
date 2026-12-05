@@ -1,0 +1,210 @@
+From b6e7057641784cf27ba07a37519b841a947c7f1d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 5 Dec 2026 08:33:41 +0000
+Subject: [PATCH] Add keypad code and authorization list messages; keep PIN out
+ of logs
+
+- Define and register Request Keypad Codes (0x0043), Keypad Code Count
+  (0x0044), Keypad Code (0x0045), Keypad Code ID (0x0042), Update Keypad Code
+  (0x0046), Remove Keypad Code (0x0047), Request Authorization Entries
+  (0x0009) and Authorization Entry Count (0x0027), so that these messages are
+  built and parsed. The security PIN uses NukiSecurityPinDataType, so uint32
+  on Smart Lock Ultra / 5th gen and uint16 on other devices.
+- Decode keypad code and authorization names with PaddedStringSafe, as log
+  entries already do: the Keypad 2.0 leaves non UTF-8 bytes in the padding.
+- Stop logging encrypted command payloads at INFO level: they contain the
+  security PIN and keypad codes.
+- pair(): connect first, so that the device type and constants are known.
+- Declare async_timeout, which nuki.py imports.
+
+Checked on a Smart Lock Pro 5th gen (firmware 5.10.6) with a Keypad 2.0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pyNukiBT/const.py | 89 ++++++++++++++++++++++++++++++++---------------
+ pyNukiBT/nuki.py  |  5 ++-
+ pyproject.toml    |  3 +-
+ 3 files changed, 67 insertions(+), 30 deletions(-)
+
+diff --git a/pyNukiBT/const.py b/pyNukiBT/const.py
+index 79502bd..881f113 100644
+--- a/pyNukiBT/const.py
++++ b/pyNukiBT/const.py
+@@ -46,6 +46,26 @@ class NukiDateTimeConstruct(Adapter):
+ 
+     def _encode(self, obj, context, path):
+         return Container(year=obj.year, month=obj.month, day=obj.day, hour=obj.hour, minute=obj.minute, second=obj.second)
++# Defined before NukiConst: some of its class level structs use it.
++class StringEncodedSafe(StringEncoded):
++    def __init__(self, subcon, encoding, errors):
++        super().__init__(subcon,encoding)
++        self.errors=errors
++    def _decode(self, obj, context, path):
++        try:
++            return obj.decode(self.encoding, self.errors).rstrip('\x00')
++        except:
++            raise
++
++
++def PaddedStringSafe(length, encoding, errors):
++    macro = StringEncodedSafe(FixedSized(length, NullStripped(GreedyBytes, pad=encodingunit(encoding))), encoding, errors)
++    def _emitfulltype(ksy, bitwise):
++        return dict(size=length, type="strz", encoding=encoding, errors=errors)
++    macro._emitfulltype = _emitfulltype
++    return macro
++
++
+ class NukiConst:
+     ErrorCode = Enum(Int8ul,
+         #General error codes
+@@ -423,7 +443,7 @@ class NukiConst:
+     KeypadCodeEntry = Struct(
+         "code_id" / Int16ul,
+         "code" / Int32ul,
+-        "name" / PaddedString(20, "utf8"),
++        "name" / PaddedStringSafe(20, "utf8", "ignore"), # Keypad 2.0 may leave non UTF-8 bytes in the padding
+         "enabled" / Int8ul,
+         "date_created" / NukiDateTime,
+         "date_last_active" / NukiDateTime,
+@@ -453,10 +473,41 @@ class NukiConst:
+             "security_pin" / self.NukiSecurityPinDataType,
+         )
+ 
++    # 0x0042 Keypad Code ID, 0x0044 Keypad Code Count, 0x0027 Authorization Entry Count
++    KeypadCodeId = Struct("code_id" / Int16ul)
++    KeypadCodeCount = Struct("count" / Int16ul)
++    AuthorizationEntryCount = Struct("count" / Int16ul)
++
++    @functools.cached_property
++    def RequestKeypadCodes(self):
++        return Struct(
++            "offset" / Int16ul,
++            "count" / Int16ul,
++            "nonce" / Bytes(32),
++            "security_pin" / self.NukiSecurityPinDataType,
++        )
++
++    @functools.cached_property
++    def RemoveKeypadCode(self):
++        return Struct(
++            "code_id" / Int16ul,
++            "nonce" / Bytes(32),
++            "security_pin" / self.NukiSecurityPinDataType,
++        )
++
++    @functools.cached_property
++    def RequestAuthorizationEntries(self):
++        return Struct(
++            "offset" / Int16ul,
++            "count" / Int16ul,
++            "nonce" / Bytes(32),
++            "security_pin" / self.NukiSecurityPinDataType,
++        )
++
+     AuthorizationEntry = Struct(
+         "auth_id" / Bytes(4),
+         "id_type" / NukiClientType,
+-        "name" / PaddedString(32, "utf8"),
++        "name" / PaddedStringSafe(32, "utf8", "ignore"), # Keypad 2.0 may leave non UTF-8 bytes in the padding
+         "enabled" / Int8ul,
+         "remote_allowed" / Int8ul,
+         "date_created" / NukiDateTime,
+@@ -586,7 +637,7 @@ class NukiConst:
+         self.NukiCommand.AUTHORIZATION_ID              : self.AuthorizationId,
+         self.NukiCommand.AUTHORIZATION_INFO            : self.AuthorizationInfo,
+         # self.NukiCommand.REMOVE_USER_AUTHORIZATION     : self.RemoveUserAuthorization,
+-        # self.NukiCommand.REQUEST_AUTHORIZATION_ENTRIES : self.RequestAuthorizationEntries,
++        self.NukiCommand.REQUEST_AUTHORIZATION_ENTRIES : self.RequestAuthorizationEntries,
+         self.NukiCommand.AUTHORIZATION_ENTRY           : self.AuthorizationEntry,
+         self.NukiCommand.AUTHORIZATION_DATA_INVITE     : self.AuthorizationDataInvite,
+         self.NukiCommand.KEYTURNER_STATES              : self.KeyturnerStates,
+@@ -607,7 +658,7 @@ class NukiConst:
+         self.NukiCommand.VERIFY_SECURITY_PIN           : self.VerifySecurityPin,
+         self.NukiCommand.UPDATE_TIME                   : self.UpdateTime,
+         # self.NukiCommand.UPDATE_AUTHORIZATION          : self.UpdateAuthorization,
+-        # self.NukiCommand.AUTHORIZATION_ENTRY_COUNT     : self.AuthorizationEntryCount,
++        self.NukiCommand.AUTHORIZATION_ENTRY_COUNT     : self.AuthorizationEntryCount,
+         # self.NukiCommand.START_BUS_SIGNAL_RECORDING    : self.StartBusSignalRecording,
+         self.NukiCommand.REQUEST_LOG_ENTRIES           : self.RequestLogEntries,
+         self.NukiCommand.LOG_ENTRY                     : self.LogEntry,
+@@ -624,12 +675,12 @@ class NukiConst:
+         # self.NukiCommand.TIME_CONTROL_ENTRY            : self.TimeControlEntry,
+         # self.NukiCommand.UPDATE_TIME_CONTROL_ENTRY     : self.UpdateTimeControlEntry,
+         self.NukiCommand.ADD_KEYPAD_CODE               : self.AddKeypadCode,
+-        # self.NukiCommand.KEYPAD_CODE_ID                : self.KeypadCodeId,
+-        # self.NukiCommand.REQUEST_KEYPAD_CODES          : self.RequestKeypadCodes,
+-        # self.NukiCommand.KEYPAD_CODE_COUNT             : self.KeypadCodeCount,
+-        # self.NukiCommand.KEYPAD_CODE                   : self.KeypadCode,
+-        # self.NukiCommand.UPDATE_KEYPAD_CODE            : self.UpdateKeypadCode,
+-        # self.NukiCommand.REMOVE_KEYPAD_CODE            : self.RemoveKeypadCode,
++        self.NukiCommand.KEYPAD_CODE_ID                : self.KeypadCodeId,
++        self.NukiCommand.REQUEST_KEYPAD_CODES          : self.RequestKeypadCodes,
++        self.NukiCommand.KEYPAD_CODE_COUNT             : self.KeypadCodeCount,
++        self.NukiCommand.KEYPAD_CODE                   : self.KeypadCodeEntry,
++        self.NukiCommand.UPDATE_KEYPAD_CODE            : self.UpdatedKeypadCode,
++        self.NukiCommand.REMOVE_KEYPAD_CODE            : self.RemoveKeypadCode,
+         # self.NukiCommand.KEYPAD_ACTION                 : self.KeypadAction,
+         # self.NukiCommand.CONTINUOUS_MODE_ACTION        : self.ContinuousModeAction,
+         # self.NukiCommand.SIMPLE_LOCK_ACTION            : self.SimpleLockAction,
+@@ -1162,21 +1213,3 @@ class SoftOffsettedEnd(OffsettedEnd):
+         stream.seek(self.subcon.substream.tell() + orgOffset, 0)
+         self.subcon = tmp_subcon
+         return ret
+-
+-class StringEncodedSafe(StringEncoded):
+-    def __init__(self, subcon, encoding, errors):
+-        super().__init__(subcon,encoding)
+-        self.errors=errors
+-    def _decode(self, obj, context, path):
+-        try:
+-            return obj.decode(self.encoding, self.errors).rstrip('\x00')
+-        except:
+-            raise
+-
+-
+-def PaddedStringSafe(length, encoding, errors):
+-    macro = StringEncodedSafe(FixedSized(length, NullStripped(GreedyBytes, pad=encodingunit(encoding))), encoding, errors)
+-    def _emitfulltype(ksy, bitwise):
+-        return dict(size=length, type="strz", encoding=encoding, errors=errors)
+-    macro._emitfulltype = _emitfulltype
+-    return macro
+diff --git a/pyNukiBT/nuki.py b/pyNukiBT/nuki.py
+index b57ea63..154a073 100644
+--- a/pyNukiBT/nuki.py
++++ b/pyNukiBT/nuki.py
+@@ -188,7 +188,8 @@ class NukiDevice:
+             auth_id = self._auth_id
+         if not characteristic:
+             characteristic = self._const.BLE_CHAR
+-        logger.info(f"Sending encrypted command: {auth_id.hex()} {cmd} {payload}")
++        # The payload can hold the security PIN and keypad codes: never log it.
++        logger.debug(f"Sending encrypted command: {auth_id.hex()} {cmd}")
+         unencrypted = self._const.NukiMessage.build(
+             {
+                 "auth_id": auth_id,
+@@ -552,6 +553,8 @@ class NukiDevice:
+             self._poll_needed_config = False
+ 
+     async def pair(self, security_pin=None):
++        # The device type and the message constants are only known once connected.
++        await self.connect()
+         if self._device_type == NukiConst.NukiDeviceType.SMARTLOCK_ULTRA and security_pin is None:
+             raise ValueError("security_pin is required for pairing with Nuki Smart Lock Ultra")
+         async with self._operation_lock:
+diff --git a/pyproject.toml b/pyproject.toml
+index 978ad31..d88b70c 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -22,7 +22,8 @@ dependencies = [
+     "PyNaCl>=1.3.0",
+     "construct>=2.10.70",
+     "packaging>=23.1",
+-    "bleak-retry-connector"
++    "bleak-retry-connector",
++    "async_timeout>=4.0",
+ ]
+ 
+ [project.urls]
+-- 
+2.43.0
+
