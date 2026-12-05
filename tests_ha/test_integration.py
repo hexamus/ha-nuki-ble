@@ -2,19 +2,34 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import asdict
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
+import pyNukiBT.nuki
 import pytest
+from bleak import BleakError
+from bleak.backends.device import BLEDevice
 from homeassistant.config_entries import SOURCE_BLUETOOTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+)
 from pytest_homeassistant_custom_component.components.diagnostics import get_diagnostics_for_config_entry
 
-from custom_components.nuki_ble.const import CONF_CREDENTIALS, CONF_SECURITY_PIN, DOMAIN, EVENT_KEYPAD_ACTION
+from custom_components.nuki_ble.const import (
+    CONF_CREDENTIALS,
+    CONF_SECURITY_PIN,
+    DOMAIN,
+    EVENT_KEYPAD_ACTION,
+    OPT_TRIGGER_ENTITY,
+)
 from tests.fake_lock import FakeUltraLock, keypad_code
 
 from .conftest import ADDRESS, PIN, inject, service_info
@@ -275,3 +290,100 @@ async def test_door_sensor_states(hass: HomeAssistant, loaded_entry: MockConfigE
     await hass.async_block_till_done()
     assert hass.states.get(sensor).state == "unavailable"
     assert hass.states.get(door).state == "unavailable"
+
+
+# ------------------------------------------------------------------ polling
+
+
+async def test_timer_polls_without_advertisements(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, fake_ble: list
+) -> None:
+    """Home Assistant forwards only changed advertisements: a timer reads the lock."""
+    connections = len(fake_ble)
+    # The lock keeps advertising in real life; here the test advertisement
+    # would have expired after an hour.
+    with patch(
+        "custom_components.nuki_ble.coordinator.bluetooth.async_ble_device_from_address",
+        return_value=BLEDevice(ADDRESS, "Nuki_TEST", None),
+    ):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=61))
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) == connections + 1
+    assert fake_ble[-1].is_connected is False
+
+
+async def test_beacon_flag_rising_edge_polls(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, fake_ble: list
+) -> None:
+    inject(hass, service_info(state_changed=False))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    connections = len(fake_ble)
+    # Past the cooldown between two reads.
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=40))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) == connections
+    inject(hass, service_info(state_changed=True))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) == connections + 1
+
+
+async def test_linked_entity_change_triggers_poll(hass: HomeAssistant, credentials, fake_ble: list) -> None:
+    hass.states.async_set("lock.matter_door", "locked")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=ADDRESS,
+        title="Front door",
+        data={CONF_CREDENTIALS: asdict(credentials), CONF_SECURITY_PIN: PIN},
+        options={OPT_TRIGGER_ENTITY: "lock.matter_door"},
+    )
+    entry.add_to_hass(hass)
+    inject(hass, service_info())
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    connections = len(fake_ble)
+
+    # Attributes only: no read.
+    hass.states.async_set("lock.matter_door", "locked", {"changed_by": "x"})
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=10))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) == connections
+
+    hass.states.async_set("lock.matter_door", "unlocked")
+    await hass.async_block_till_done()
+    assert len(fake_ble) == connections  # waits for the lock to log the action
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=40))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) == connections + 1
+
+
+async def test_known_unmanaged_code_refused_without_connecting(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock, fake_ble: list
+) -> None:
+    lock.keypad_codes = [keypad_code(8192, 382915, "Family")]
+    await loaded_entry.runtime_data.async_list_codes()
+    connections = len(fake_ble)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "disable_keypad_code", {"code_id": 8192}, blocking=True, return_response=True
+        )
+    assert len(fake_ble) == connections
+    assert lock.keypad_codes[0]["enabled"] == 1
+
+
+async def test_failed_connection_is_retried_once(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, fake_ble: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    coordinator = loaded_entry.runtime_data
+    real = pyNukiBT.nuki.establish_connection
+    failures = [BleakError("link lost")]
+
+    async def flaky(*args, **kwargs):
+        if failures:
+            raise failures.pop()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(pyNukiBT.nuki, "establish_connection", flaky)
+    with patch("custom_components.nuki_ble.coordinator.asyncio.sleep"):
+        await coordinator.async_request_poll()
+    assert failures == []
+    assert coordinator.data.status is not None

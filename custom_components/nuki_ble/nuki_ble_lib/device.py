@@ -115,7 +115,14 @@ class _ListCollector:
         elif command == self.entry_cmd:
             self.entries.append(payload)
         elif command == self.status_cmd:
-            # A status after the entries closes the list.
+            # A status closes the list. It must hold every announced entry:
+            # a message lost over the air must never pass for a shorter list.
+            if self.total is not None and len(self.entries) < self.total:
+                self.error = IncompleteListError(
+                    f"List incomplete: received {len(self.entries)} of {self.total} entries"
+                )
+            elif self.total is None and self.entries:
+                self.error = IncompleteListError("List incomplete: the count message was not received")
             self.finished = True
         if self.total is not None and len(self.entries) >= self.total:
             self.finished = True

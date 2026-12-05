@@ -1,15 +1,20 @@
 """Coordinator: one BLE connection at a time, only when needed.
 
-The lock runs on batteries, so there is no permanent connection:
+The lock runs on batteries, so there is no permanent connection. The
+coordinator connects, reads the state and the newest log entries, and
+disconnects:
 
-- the lock advertises an iBeacon whose last byte has a "state changed" bit;
-  when it is set, the coordinator connects, reads the state and the newest
-  log entries, then disconnects;
-- otherwise it connects once per poll interval (battery level, door sensor…);
-- keypad code actions and lock actions connect on demand.
+- once per poll interval (a timer: Home Assistant only forwards an
+  advertisement when its content changes, so advertisements cannot be the
+  clock);
+- when the "state changed" bit of the lock's iBeacon goes from 0 to 1;
+- a few seconds after the state of a linked lock entity changes (for
+  instance the same lock in Matter), when one is set in the options;
+- after a lock action. Keypad code actions connect on demand.
 
 Every exchange with the lock goes through :meth:`NukiBleCoordinator.async_run`,
-which serializes them and always disconnects at the end.
+which serializes them, uses a fresh connection each time, retries a failed
+connection once (before anything is sent) and always disconnects at the end.
 """
 
 from __future__ import annotations
@@ -18,16 +23,17 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from bleak import BleakError
 from homeassistant.components import bluetooth
 from homeassistant.components.bluetooth.active_update_coordinator import ActiveBluetoothDataUpdateCoordinator
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from pyNukiBT import NukiErrorException
@@ -41,13 +47,18 @@ from .const import (
     LOG_ENTRIES_PER_POLL,
     MIN_SECONDS_BETWEEN_POLLS,
     OPT_POLL_INTERVAL,
+    OPT_TRIGGER_ENTITY,
+    TRIGGER_DELAY,
 )
 from .nuki_ble_lib import Credentials, KeypadCode, LockStatus, LogEntry, NukiBleDevice, validate_security_pin
-from .nuki_ble_lib.keypad import is_managed_name
+from .nuki_ble_lib.keypad import UnmanagedCodeError, is_managed_name
 
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
+CONNECT_ATTEMPTS = 2
+DISCONNECT_TIMEOUT = 15
+SEND_RETRY = 3
 APPLE_MANUFACTURER_ID = 76
 IBEACON_TYPE = 0x02
 
@@ -81,8 +92,9 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
     def __init__(self, hass: HomeAssistant, entry: NukiBleConfigEntry) -> None:
         self.entry = entry
         self.credentials = Credentials(**entry.data[CONF_CREDENTIALS])
-        self.device: NukiBleDevice = self.credentials.device()
         self._lock = asyncio.Lock()
+        self._last_flag: bool | None = None
+        self._device: NukiBleDevice | None = None
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._last_log_index: int | None = None
         super().__init__(
@@ -102,6 +114,38 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
             connectable=True,
         )
         self.data = NukiData()
+        self._request_debouncer: Debouncer = Debouncer(
+            hass,
+            _LOGGER,
+            cooldown=MIN_SECONDS_BETWEEN_POLLS,
+            immediate=True,
+            function=self._async_safe_poll,
+            background=True,
+        )
+
+    @callback
+    def async_start(self) -> CALLBACK_TYPE:
+        """Listen to advertisements, start the poll timer and the linked entity."""
+        unsubscribers = [
+            super().async_start(),
+            async_track_time_interval(
+                self.hass,
+                self._async_timer_poll,
+                timedelta(seconds=self.poll_interval),
+                name=f"{DOMAIN} poll",
+                cancel_on_shutdown=True,
+            ),
+            self._request_debouncer.async_cancel,
+        ]
+        if trigger := self.entry.options.get(OPT_TRIGGER_ENTITY):
+            unsubscribers.append(async_track_state_change_event(self.hass, [trigger], self._async_trigger_changed))
+
+        @callback
+        def _stop() -> None:
+            for unsubscribe in unsubscribers:
+                unsubscribe()
+
+        return _stop
 
     # ------------------------------------------------------------- settings
 
@@ -124,16 +168,45 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
 
     @callback
     def _needs_poll(self, service_info: bluetooth.BluetoothServiceInfoBleak, seconds_since_poll: float | None) -> bool:
-        if seconds_since_poll is None:
-            return True
-        if state_changed_flag(service_info.manufacturer_data):
-            return True
-        return seconds_since_poll >= self.poll_interval
+        """Called for each advertisement whose content changed."""
+        flag = state_changed_flag(service_info.manufacturer_data)
+        rising = flag and self._last_flag is False
+        self._last_flag = flag
+        # Never read yet (setup could not reach the lock), or the lock flags
+        # a new state. The timer handles the regular reads.
+        return self.data.last_poll is None or rising
 
     async def _async_poll_lock(self, _service_info: bluetooth.BluetoothServiceInfoBleak) -> NukiData:
         """Read the state and the newest log entries (read only)."""
         await self.async_run(self._read_state_and_log)
         return self.data
+
+    async def _async_timer_poll(self, _now: datetime) -> None:
+        await self._request_debouncer.async_call()
+
+    @callback
+    def _async_trigger_changed(self, event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if old is None or new is None or old.state == new.state:
+            return
+        # Leave the lock a few seconds to finish its action and log it.
+        async_call_later(self.hass, TRIGGER_DELAY, self._async_delayed_trigger)
+
+    async def _async_delayed_trigger(self, _now: datetime) -> None:
+        await self._request_debouncer.async_call()
+
+    async def _async_safe_poll(self) -> None:
+        """Poll from a timer or a trigger: errors are logged, not raised."""
+        try:
+            await self.async_request_poll()
+        except (BleakError, TimeoutError, HomeAssistantError, NukiErrorException) as err:
+            if self.last_poll_successful:
+                _LOGGER.warning("Could not read the lock: %s", err)
+                self.last_poll_successful = False
+            return
+        if not self.last_poll_successful:
+            _LOGGER.info("Reading the lock works again")
+            self.last_poll_successful = True
 
     async def async_request_poll(self) -> None:
         """Poll now (used after a lock action and by the first setup)."""
@@ -226,10 +299,14 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
     ) -> KeypadCode | None:
         """Run a keypad code change and update the cached list.
 
-        The library checks the managed prefix and reads the list back to
-        confirm the change; ``code_id`` is the code removed when the action
-        returns None (delete).
+        ``code_id`` is the code changed or removed (None when adding). A code
+        known not to be managed is refused without connecting; otherwise the
+        library checks the prefix on the list read from the lock, and reads
+        the list back to confirm the change.
         """
+        known = self.data.codes.get(code_id) if code_id is not None else None
+        if known is not None and not is_managed_name(known.name):
+            raise UnmanagedCodeError(f"Keypad code {code_id} was not created by this integration")
         result = await self.async_run(action)
         if result is None:
             if code_id is not None:
@@ -244,24 +321,55 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
     async def async_run[T](self, action: Callable[[NukiBleDevice, int], Awaitable[T]]) -> T:
         """Connect, run ``action(device, security_pin)``, always disconnect."""
         async with self._lock:
-            ble_device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
-            if ble_device is None:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="not_reachable",
-                )
-            self.device.set_ble_device(ble_device)
+            device = await self._async_connect()
             try:
-                return await action(self.device, self.security_pin)
+                return await action(device, self.security_pin)
             except NukiErrorException as err:
                 if str(err.error_code) == "K_ERROR_BAD_PIN":
                     self.entry.async_start_reauth(self.hass)
                 raise
             finally:
-                try:
-                    await self.device.disconnect()
-                except (BleakError, TimeoutError) as err:
-                    _LOGGER.debug("Disconnect failed: %s", err)
+                await self._async_disconnect(device)
+                # Keep what the next connection does not need to read again.
+                self.data.config = dict(device.config or self.data.config)
+
+    def _new_device(self) -> NukiBleDevice:
+        ble_device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+        if ble_device is None:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_reachable")
+        # A fresh object each time: after a dropped link, pyNukiBT can keep
+        # believing it is connected and fail every write.
+        device = self.credentials.device(ble_device=ble_device)
+        device.send_retry = SEND_RETRY
+        if self._device is not None and self._device.config:
+            device.config = self._device.config
+            device.last_state = self._device.last_state
+        return device
+
+    async def _async_connect(self) -> NukiBleDevice:
+        """Connect, retrying once: nothing has been sent at this point."""
+        for attempt in range(1, CONNECT_ATTEMPTS + 1):
+            device = self._new_device()
+            try:
+                await device.connect()
+            except (BleakError, TimeoutError) as err:
+                await self._async_disconnect(device)
+                if attempt == CONNECT_ATTEMPTS:
+                    raise
+                _LOGGER.debug("Connection failed (%s), retrying", err.__class__.__name__)
+                await asyncio.sleep(2)
+            else:
+                self._device = device
+                return device
+        raise AssertionError("unreachable")
+
+    @staticmethod
+    async def _async_disconnect(device: NukiBleDevice) -> None:
+        try:
+            async with asyncio.timeout(DISCONNECT_TIMEOUT):
+                await device.disconnect()
+        except (BleakError, TimeoutError) as err:
+            _LOGGER.debug("Disconnect failed: %s", err.__class__.__name__)
 
     async def async_lock_action(self, action: str) -> None:
         """Run a lock action (lock, unlock, unlatch) for the lock entity."""

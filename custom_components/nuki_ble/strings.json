@@ -42,10 +42,12 @@
     "step": {
       "init": {
         "data": {
-          "poll_interval": "Poll interval"
+          "poll_interval": "Poll interval",
+          "trigger_entity": "Linked lock entity"
         },
         "data_description": {
-          "poll_interval": "Minutes between two readings when the lock reports no change. Changes are read as soon as the lock advertises them."
+          "poll_interval": "Minutes between two regular readings. The lock is also read when its Bluetooth advertisement reports a change.",
+          "trigger_entity": "Optional. The same lock in another integration (for instance Matter). When its state changes, this integration reads the lock a few seconds later, so the last action and its author show up quickly."
         }
       }
     }
