@@ -179,3 +179,14 @@ def test_validate_security_pin():
         assert bad not in str(err.value) or bad == ""
     with pytest.raises(ValueError):
         validate_security_pin(70000, ultra=False)
+
+
+async def test_lock_actions_allowed_only_inside_block(paired, lock, ble_device):
+    from nuki_ble_lib import LockActionsDisabledError
+
+    device = paired.device(ble_device=ble_device)
+    with device.lock_actions_allowed():
+        assert device._allow_lock_actions
+    with pytest.raises(LockActionsDisabledError):
+        await device.unlock()
+    assert lock.lock_actions == []

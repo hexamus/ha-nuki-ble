@@ -1,0 +1,97 @@
+add_keypad_code:
+  fields:
+    config_entry_id: &entry
+      selector:
+        config_entry:
+          integration: nuki_ble
+    name:
+      required: true
+      example: "HA-Delivery"
+      selector:
+        text:
+    code:
+      example: "385729"
+      selector:
+        text:
+    valid_from: &valid_from
+      selector:
+        datetime:
+    valid_until: &valid_until
+      selector:
+        datetime:
+    weekdays: &weekdays
+      selector:
+        select:
+          multiple: true
+          translation_key: weekdays
+          options:
+            - monday
+            - tuesday
+            - wednesday
+            - thursday
+            - friday
+            - saturday
+            - sunday
+    window_from: &window_from
+      selector:
+        time:
+    window_until: &window_until
+      selector:
+        time:
+
+update_keypad_code:
+  fields:
+    config_entry_id: *entry
+    code_id: &code_id
+      required: true
+      example: 8200
+      selector:
+        number:
+          min: 0
+          max: 65535
+          mode: box
+    name:
+      example: "HA-Delivery"
+      selector:
+        text:
+    code:
+      example: "385729"
+      selector:
+        text:
+    valid_from: *valid_from
+    valid_until: *valid_until
+    weekdays: *weekdays
+    window_from: *window_from
+    window_until: *window_until
+    clear_dates:
+      selector:
+        boolean:
+    clear_weekdays:
+      selector:
+        boolean:
+    clear_window:
+      selector:
+        boolean:
+
+enable_keypad_code:
+  fields:
+    config_entry_id: *entry
+    code_id: *code_id
+
+disable_keypad_code:
+  fields:
+    config_entry_id: *entry
+    code_id: *code_id
+
+delete_keypad_code:
+  fields:
+    config_entry_id: *entry
+    code_id: *code_id
+
+list_keypad_codes:
+  fields:
+    config_entry_id: *entry
+    refresh:
+      default: true
+      selector:
+        boolean:

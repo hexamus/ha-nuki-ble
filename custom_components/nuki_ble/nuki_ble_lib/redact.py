@@ -20,7 +20,10 @@ _SECRET_RE = re.compile(r"(?P<prefix>\b(?:" + "|".join(_SECRET_FIELDS) + r")\b['
 # Raw key material that pyNukiBT may print in hex.
 _KEY_RE = re.compile(r"(?P<prefix>\b(?:shared_key|private_key|bridge_private_key)\b['\"]?\s*[=:]\s*)(?P<value>\S+)")
 
-LOGGER_NAMES = ("pyNukiBT", "pyNukiBT.nuki", "pyNukiBT.const", "nuki_ble_lib")
+# This package is "nuki_ble_lib" for the CLI and
+# "custom_components.nuki_ble.nuki_ble_lib" inside Home Assistant.
+PACKAGE_LOGGER = __name__.rpartition(".")[0]
+LOGGER_NAMES = ("pyNukiBT", "pyNukiBT.nuki", "pyNukiBT.const", PACKAGE_LOGGER)
 
 
 def redact(text: str) -> str:
@@ -55,7 +58,7 @@ class ExtraBytesFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if not str(record.msg).startswith("Got unexpected message length"):
             return True
-        if logging.getLogger("nuki_ble_lib").isEnabledFor(logging.DEBUG):
+        if logging.getLogger(PACKAGE_LOGGER).isEnabledFor(logging.DEBUG):
             record.levelno, record.levelname = logging.DEBUG, "DEBUG"
             return True
         return False

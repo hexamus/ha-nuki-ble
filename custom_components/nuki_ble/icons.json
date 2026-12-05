@@ -1,0 +1,19 @@
+{
+  "entity": {
+    "sensor": {
+      "lock_state": { "default": "mdi:lock" },
+      "door_sensor_state": { "default": "mdi:door" },
+      "last_action": { "default": "mdi:history" },
+      "last_action_trigger": { "default": "mdi:gesture-tap" },
+      "last_action_author": { "default": "mdi:account" }
+    }
+  },
+  "services": {
+    "add_keypad_code": { "service": "mdi:dialpad" },
+    "update_keypad_code": { "service": "mdi:pencil" },
+    "enable_keypad_code": { "service": "mdi:check-circle-outline" },
+    "disable_keypad_code": { "service": "mdi:cancel" },
+    "delete_keypad_code": { "service": "mdi:delete" },
+    "list_keypad_codes": { "service": "mdi:format-list-bulleted" }
+  }
+}

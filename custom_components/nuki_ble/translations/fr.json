@@ -1,0 +1,300 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choisissez la serrure Nuki à ajouter.",
+        "data": {
+          "address": "Serrure"
+        }
+      },
+      "pair": {
+        "title": "Appairage avec {name}",
+        "description": "Cela ajoute une seule autorisation, nommée « Home Assistant », à la serrure, sans rien changer d'autre.\n\n1. Dans l'appli Nuki, vérifiez que l'appairage Bluetooth est autorisé (Smart Lock Ultra / 5e génération).\n2. Mettez la serrure en mode appairage : appuyez sur son bouton environ 5 secondes, jusqu'à ce que l'anneau lumineux reste allumé.\n3. Saisissez le code PIN de sécurité de la serrure (6 chiffres sur les serrures de 5e génération) et validez dans les 30 secondes.\n\nLe PIN sert à gérer les codes du clavier et à lire le journal. Il est enregistré dans Home Assistant et n'est jamais écrit dans les journaux.",
+        "data": {
+          "security_pin": "Code PIN de sécurité"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Nouveau code PIN pour {name}",
+        "description": "La serrure a refusé le code PIN enregistré. Saisissez le code actuel. Inutile de mettre la serrure en mode appairage.",
+        "data": {
+          "security_pin": "Code PIN de sécurité"
+        }
+      }
+    },
+    "error": {
+      "invalid_pin_format": "Le code PIN doit comporter 4 à 6 chiffres (6 sur les serrures de 5e génération).",
+      "invalid_pin": "La serrure a refusé ce code PIN.",
+      "not_pairing_mode": "La serrure n'est pas en mode appairage. Appuyez environ 5 secondes sur son bouton, puis validez à nouveau.",
+      "not_found": "Home Assistant ne voit pas la serrure pour le moment. Vérifiez l'adaptateur ou le proxy Bluetooth près de la porte.",
+      "cannot_connect": "Connexion à la serrure impossible. Réessayez.",
+      "pairing_failed": "La serrure a refusé l'appairage."
+    },
+    "abort": {
+      "already_configured": "Cette serrure est déjà configurée.",
+      "no_devices_found": "Aucune serrure Nuki trouvée en Bluetooth.",
+      "not_supported": "Cet appareil n'est pas pris en charge.",
+      "reauth_successful": "Le code PIN a été mis à jour."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "poll_interval": "Intervalle de lecture"
+        },
+        "data_description": {
+          "poll_interval": "Minutes entre deux lectures quand la serrure ne signale aucun changement. Les changements sont lus dès que la serrure les annonce."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "lock_state": {
+        "name": "État de la serrure",
+        "state": {
+          "uncalibrated": "Non calibrée",
+          "locked": "Verrouillée",
+          "unlocking": "Déverrouillage",
+          "unlocked": "Déverrouillée",
+          "locking": "Verrouillage",
+          "unlatched": "Ouverte (pêne tiré)",
+          "unlocked_lock_n_go": "Déverrouillée (Lock 'n' Go)",
+          "unlatching": "Ouverture",
+          "calibration": "Calibration",
+          "boot_run": "Démarrage",
+          "motor_blocked": "Moteur bloqué",
+          "undefined": "Indéfini"
+        }
+      },
+      "door_sensor_state": {
+        "name": "Capteur de porte",
+        "state": {
+          "unavailable": "Indisponible",
+          "deactivated": "Désactivé",
+          "door_closed": "Fermée",
+          "door_opened": "Ouverte",
+          "door_state_unkown": "Inconnu",
+          "calibrating": "Calibration",
+          "uncalibrated": "Non calibré",
+          "tampered": "Manipulé",
+          "unkown": "Inconnu"
+        }
+      },
+      "last_action": {
+        "name": "Dernière action"
+      },
+      "last_action_trigger": {
+        "name": "Déclencheur de la dernière action"
+      },
+      "last_action_author": {
+        "name": "Dernière action par"
+      }
+    },
+    "binary_sensor": {
+      "keypad_battery_critical": {
+        "name": "Batterie du clavier"
+      },
+      "door_sensor_battery_critical": {
+        "name": "Batterie du capteur de porte"
+      }
+    }
+  },
+  "selector": {
+    "weekdays": {
+      "options": {
+        "monday": "Lundi",
+        "tuesday": "Mardi",
+        "wednesday": "Mercredi",
+        "thursday": "Jeudi",
+        "friday": "Vendredi",
+        "saturday": "Samedi",
+        "sunday": "Dimanche"
+      }
+    }
+  },
+  "services": {
+    "add_keypad_code": {
+      "name": "Ajouter un code clavier",
+      "description": "Ajoute un code au clavier. Le préfixe HA- est ajouté au nom s'il manque. La réponse contient l'ID et le code.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Serrure",
+          "description": "La serrure concernée (seulement si plusieurs serrures sont configurées)."
+        },
+        "name": {
+          "name": "Nom",
+          "description": "20 octets au plus, préfixe compris."
+        },
+        "code": {
+          "name": "Code",
+          "description": "6 chiffres de 1 à 9, ne commençant pas par 12. Aléatoire si vide."
+        },
+        "valid_from": {
+          "name": "Valable à partir du",
+          "description": "Début de validité. Sans fuseau horaire, celui de Home Assistant est utilisé."
+        },
+        "valid_until": {
+          "name": "Valable jusqu'au",
+          "description": "Fin de validité."
+        },
+        "weekdays": {
+          "name": "Jours",
+          "description": "Jours où le code fonctionne. Vide : tous les jours."
+        },
+        "window_from": {
+          "name": "Chaque jour de",
+          "description": "Début de la plage horaire quotidienne (heure locale de la serrure). À utiliser avec « Chaque jour jusqu'à »."
+        },
+        "window_until": {
+          "name": "Chaque jour jusqu'à",
+          "description": "Fin de la plage horaire quotidienne."
+        }
+      }
+    },
+    "update_keypad_code": {
+      "name": "Modifier un code clavier",
+      "description": "Modifie un code créé par cette intégration (nom commençant par HA-). Les champs vides gardent leur valeur.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Serrure",
+          "description": "La serrure concernée (seulement si plusieurs serrures sont configurées)."
+        },
+        "code_id": {
+          "name": "ID du code",
+          "description": "ID du code clavier, donné par l'action de liste ou d'ajout."
+        },
+        "name": {
+          "name": "Nom",
+          "description": "Nouveau nom."
+        },
+        "code": {
+          "name": "Code",
+          "description": "Nouveau code."
+        },
+        "valid_from": {
+          "name": "Valable à partir du",
+          "description": "Début de validité. Sans fuseau horaire, celui de Home Assistant est utilisé."
+        },
+        "valid_until": {
+          "name": "Valable jusqu'au",
+          "description": "Fin de validité."
+        },
+        "weekdays": {
+          "name": "Jours",
+          "description": "Jours où le code fonctionne. Vide : tous les jours."
+        },
+        "window_from": {
+          "name": "Chaque jour de",
+          "description": "Début de la plage horaire quotidienne (heure locale de la serrure). À utiliser avec « Chaque jour jusqu'à »."
+        },
+        "window_until": {
+          "name": "Chaque jour jusqu'à",
+          "description": "Fin de la plage horaire quotidienne."
+        },
+        "clear_dates": {
+          "name": "Retirer les dates",
+          "description": "Retire les dates de validité."
+        },
+        "clear_weekdays": {
+          "name": "Tous les jours",
+          "description": "Retire la restriction de jours."
+        },
+        "clear_window": {
+          "name": "Retirer la plage horaire",
+          "description": "Retire la plage horaire quotidienne."
+        }
+      }
+    },
+    "enable_keypad_code": {
+      "name": "Activer un code clavier",
+      "description": "Active un code créé par cette intégration.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Serrure",
+          "description": "La serrure concernée (seulement si plusieurs serrures sont configurées)."
+        },
+        "code_id": {
+          "name": "ID du code",
+          "description": "ID du code clavier, donné par l'action de liste ou d'ajout."
+        }
+      }
+    },
+    "disable_keypad_code": {
+      "name": "Désactiver un code clavier",
+      "description": "Désactive un code créé par cette intégration.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Serrure",
+          "description": "La serrure concernée (seulement si plusieurs serrures sont configurées)."
+        },
+        "code_id": {
+          "name": "ID du code",
+          "description": "ID du code clavier, donné par l'action de liste ou d'ajout."
+        }
+      }
+    },
+    "delete_keypad_code": {
+      "name": "Supprimer un code clavier",
+      "description": "Supprime un code créé par cette intégration.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Serrure",
+          "description": "La serrure concernée (seulement si plusieurs serrures sont configurées)."
+        },
+        "code_id": {
+          "name": "ID du code",
+          "description": "ID du code clavier, donné par l'action de liste ou d'ajout."
+        }
+      }
+    },
+    "list_keypad_codes": {
+      "name": "Lister les codes clavier",
+      "description": "Renvoie les codes du clavier de la serrure (sans les codes eux-mêmes).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Serrure",
+          "description": "La serrure concernée (seulement si plusieurs serrures sont configurées)."
+        },
+        "refresh": {
+          "name": "Lire sur la serrure",
+          "description": "Lit la liste sur la serrure plutôt que la dernière connue."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_reachable": {
+      "message": "La serrure n'est pas joignable en Bluetooth pour le moment."
+    },
+    "entry_not_found": {
+      "message": "Cette serrure n'est pas configurée ou pas chargée."
+    },
+    "entry_required": {
+      "message": "Plusieurs serrures sont configurées : choisissez-en une."
+    },
+    "window_incomplete": {
+      "message": "Indiquez le début et la fin de la plage horaire quotidienne."
+    },
+    "nothing_to_change": {
+      "message": "Rien à modifier."
+    },
+    "unmanaged_code": {
+      "message": "Refusé : {error}"
+    },
+    "invalid_request": {
+      "message": "Demande invalide : {error}"
+    },
+    "not_confirmed": {
+      "message": "La serrure n'a pas confirmé la modification : {error}"
+    },
+    "lock_error": {
+      "message": "La serrure a signalé une erreur : {error}"
+    },
+    "communication_error": {
+      "message": "La communication avec la serrure a échoué ({error}). Réessayez."
+    }
+  }
+}

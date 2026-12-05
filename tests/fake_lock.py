@@ -243,6 +243,11 @@ class FakeUltraLock:
                 return [self._error(box, auth_id, err, msg.command)]
             return self._keypad_write(msg.command, p, out, box, auth_id)
 
+        if msg.command == CMD.VERIFY_SECURITY_PIN:
+            if err := self._check(client, p, with_pin=True):
+                return [self._error(box, auth_id, err, msg.command)]
+            return [out(CMD.STATUS, {"status": "COMPLETED"})]
+
         if msg.command == CMD.LOCK_ACTION:
             self.lock_actions.append(p.lock_action)
             return [out(CMD.STATUS, {"status": "COMPLETED"})]

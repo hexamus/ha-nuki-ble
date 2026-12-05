@@ -1,0 +1,45 @@
+{
+  "domain": "nuki_ble",
+  "name": "Nuki BLE (unofficial)",
+  "bluetooth": [
+    {
+      "connectable": true,
+      "service_uuid": "a92ee300-5501-11e4-916c-0800200c9a66"
+    },
+    {
+      "connectable": true,
+      "service_data_uuid": "a92ee300-5501-11e4-916c-0800200c9a66"
+    },
+    {
+      "connectable": true,
+      "service_uuid": "a92ee100-5501-11e4-916c-0800200c9a66"
+    },
+    {
+      "connectable": true,
+      "service_data_uuid": "a92ee100-5501-11e4-916c-0800200c9a66"
+    },
+    {
+      "connectable": true,
+      "local_name": "Nuki_*"
+    }
+  ],
+  "codeowners": [
+    "@hexamus"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/hexamus/ha-nuki-ble",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/hexamus/ha-nuki-ble/issues",
+  "loggers": [
+    "pyNukiBT"
+  ],
+  "requirements": [
+    "pyNukiBT==0.0.20",
+    "async-timeout>=4.0"
+  ],
+  "version": "0.1.0"
+}

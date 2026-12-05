@@ -24,8 +24,13 @@ test = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
 [project.scripts]
 nuki-ble = "nuki_ble_lib.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+# The library lives inside the Home Assistant integration, so that HACS installs
+# it with the integration; this package installs the same code for the CLI.
+[tool.setuptools.package-dir]
+nuki_ble_lib = "custom_components/nuki_ble/nuki_ble_lib"
+
+[tool.setuptools]
+packages = ["nuki_ble_lib"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -40,5 +45,9 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "N", "BLE", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["nuki_ble_lib", "custom_components"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["N802"]
+"tests_ha/*" = ["N802"]
