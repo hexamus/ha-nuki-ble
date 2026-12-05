@@ -370,9 +370,10 @@ async def test_known_unmanaged_code_refused_without_connecting(
     assert lock.keypad_codes[0]["enabled"] == 1
 
 
-async def test_failed_connection_is_retried_once(
+async def test_failed_connection_does_not_leave_a_stale_client(
     hass: HomeAssistant, loaded_entry: MockConfigEntry, fake_ble: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """After a failed connection, the next exchange starts from a fresh device."""
     coordinator = loaded_entry.runtime_data
     real = pyNukiBT.nuki.establish_connection
     failures = [BleakError("link lost")]
@@ -383,7 +384,7 @@ async def test_failed_connection_is_retried_once(
         return await real(*args, **kwargs)
 
     monkeypatch.setattr(pyNukiBT.nuki, "establish_connection", flaky)
-    with patch("custom_components.nuki_ble.coordinator.asyncio.sleep"):
+    with pytest.raises(BleakError):
         await coordinator.async_request_poll()
-    assert failures == []
+    await coordinator.async_request_poll()
     assert coordinator.data.status is not None

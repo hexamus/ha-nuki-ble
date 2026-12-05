@@ -13,8 +13,8 @@ disconnects:
 - after a lock action. Keypad code actions connect on demand.
 
 Every exchange with the lock goes through :meth:`NukiBleCoordinator.async_run`,
-which serializes them, uses a fresh connection each time, retries a failed
-connection once (before anything is sent) and always disconnects at the end.
+which serializes them, uses a fresh connection each time and always
+disconnects at the end.
 """
 
 from __future__ import annotations
@@ -56,7 +56,6 @@ from .nuki_ble_lib.keypad import UnmanagedCodeError, is_managed_name
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
-CONNECT_ATTEMPTS = 2
 DISCONNECT_TIMEOUT = 15
 SEND_RETRY = 3
 APPLE_MANUFACTURER_ID = 76
@@ -347,21 +346,19 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         return device
 
     async def _async_connect(self) -> NukiBleDevice:
-        """Connect, retrying once: nothing has been sent at this point."""
-        for attempt in range(1, CONNECT_ATTEMPTS + 1):
-            device = self._new_device()
-            try:
-                await device.connect()
-            except (BleakError, TimeoutError) as err:
-                await self._async_disconnect(device)
-                if attempt == CONNECT_ATTEMPTS:
-                    raise
-                _LOGGER.debug("Connection failed (%s), retrying", err.__class__.__name__)
-                await asyncio.sleep(2)
-            else:
-                self._device = device
-                return device
-        raise AssertionError("unreachable")
+        """Connect with a fresh device object.
+
+        bleak-retry-connector already retries the connection a few times;
+        a failure here is final for this exchange.
+        """
+        device = self._new_device()
+        try:
+            await device.connect()
+        except (BleakError, TimeoutError):
+            await self._async_disconnect(device)
+            raise
+        self._device = device
+        return device
 
     @staticmethod
     async def _async_disconnect(device: NukiBleDevice) -> None:
