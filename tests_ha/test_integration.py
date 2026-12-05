@@ -260,3 +260,18 @@ async def test_diagnostics_hide_secrets(
         assert secret not in text
     assert ADDRESS not in text
     assert diag["status"]["lock_state"] == "LOCKED"
+
+
+async def test_door_sensor_states(hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock) -> None:
+    registry = er.async_get(hass)
+    sensor = registry.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_door_sensor_state")
+    door = registry.async_get_entity_id("binary_sensor", DOMAIN, f"{ADDRESS}_door")
+    assert hass.states.get(sensor).state == "door_closed"
+    assert hass.states.get(door).state == "off"
+
+    # No door sensor paired with the lock (as reported by a real 5th gen lock).
+    lock.door_sensor_state = "UNAVAILABLE"
+    await loaded_entry.runtime_data.async_request_poll()
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor).state == "unavailable"
+    assert hass.states.get(door).state == "unavailable"

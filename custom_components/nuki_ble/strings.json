@@ -72,7 +72,6 @@
       "door_sensor_state": {
         "name": "Door sensor",
         "state": {
-          "unavailable": "Unavailable",
           "deactivated": "Deactivated",
           "door_closed": "Closed",
           "door_opened": "Open",

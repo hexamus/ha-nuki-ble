@@ -72,7 +72,6 @@
       "door_sensor_state": {
         "name": "Capteur de porte",
         "state": {
-          "unavailable": "Indisponible",
           "deactivated": "Désactivé",
           "door_closed": "Fermée",
           "door_opened": "Ouverte",

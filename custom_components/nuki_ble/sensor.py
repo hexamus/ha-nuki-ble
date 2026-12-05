@@ -34,8 +34,9 @@ LOCK_STATES = [
     "motor_blocked",
     "undefined",
 ]
+# "UNAVAILABLE" (no door sensor paired) is not an option: Home Assistant
+# reserves the "unavailable" state, so the entity is shown as unavailable.
 DOOR_STATES = [
-    "unavailable",
     "deactivated",
     "door_closed",
     "door_opened",
@@ -49,6 +50,13 @@ DOOR_STATES = [
 
 def _lower(value: str | None) -> str | None:
     return value.lower() if value else None
+
+
+def _door_state(data: NukiData) -> str | None:
+    state = data.status.door_sensor_state if data.status else None
+    if state is None or state == "UNAVAILABLE":
+        return None
+    return state.lower()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -69,7 +77,7 @@ SENSORS: tuple[NukiSensorDescription, ...] = (
         translation_key="door_sensor_state",
         device_class=SensorDeviceClass.ENUM,
         options=DOOR_STATES,
-        value_fn=lambda d: _lower(d.status.door_sensor_state) if d.status else None,
+        value_fn=lambda d: _door_state(d),
     ),
     NukiSensorDescription(
         key="battery",
@@ -106,6 +114,13 @@ async def async_setup_entry(
 
 class NukiSensor(NukiBleEntity, SensorEntity):
     entity_description: NukiSensorDescription
+
+    @property
+    def available(self) -> bool:
+        if self.entity_description.key == "door_sensor_state":
+            # No door sensor paired with the lock.
+            return super().available and _door_state(self.coordinator.data) is not None
+        return super().available
 
     @property
     def native_value(self) -> str | int | None:
