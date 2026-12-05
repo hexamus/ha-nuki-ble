@@ -1,0 +1,262 @@
+"""The integration end to end, against the simulated lock (real protocol)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from unittest.mock import patch
+
+import pytest
+from homeassistant.config_entries import SOURCE_BLUETOOTH, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events
+from pytest_homeassistant_custom_component.components.diagnostics import get_diagnostics_for_config_entry
+
+from custom_components.nuki_ble.const import CONF_CREDENTIALS, CONF_SECURITY_PIN, DOMAIN, EVENT_KEYPAD_ACTION
+from tests.fake_lock import FakeUltraLock, keypad_code
+
+from .conftest import ADDRESS, PIN, inject, service_info
+
+# ----------------------------------------------------------------- config flow
+
+
+@pytest.fixture(autouse=True)
+def no_setup_after_flow(request: pytest.FixtureRequest):
+    """In config flow tests, do not set up the created entry."""
+    if "pairing" not in request.node.name and "leading_zero" not in request.node.name:
+        yield
+        return
+    with patch("custom_components.nuki_ble.async_setup_entry", return_value=True):
+        yield
+
+
+async def _discovered_flow(hass: HomeAssistant) -> dict:
+    """The lock in pairing mode is seen: Home Assistant starts the flow."""
+    inject(hass, service_info(pairing=True))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert len(flows) == 1
+    assert flows[0]["context"]["source"] == SOURCE_BLUETOOTH
+    return await hass.config_entries.flow.async_configure(flows[0]["flow_id"])
+
+
+async def test_pairing_from_bluetooth_discovery(hass: HomeAssistant, fake_ble, lock: FakeUltraLock) -> None:
+    result = await _discovered_flow(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "pair"
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SECURITY_PIN: "12a"})
+    assert result["errors"] == {CONF_SECURITY_PIN: "invalid_pin_format"}
+    assert not fake_ble  # nothing sent for a malformed PIN
+
+    lock.pairing_mode = False
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SECURITY_PIN: PIN})
+    assert result["errors"] == {"base": "not_pairing_mode"}
+
+    lock.pairing_mode = True
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SECURITY_PIN: PIN})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].unique_id == ADDRESS
+    assert result["data"][CONF_SECURITY_PIN] == PIN
+    creds = result["data"][CONF_CREDENTIALS]
+    assert creds["auth_id"] and creds["nuki_public_key"]
+    assert lock.paired_name == "Home Assistant"
+    assert len(lock.clients) == 1  # one authorization added, nothing else
+
+
+async def test_pairing_wrong_pin_then_right_pin_pairs_once(hass: HomeAssistant, fake_ble, lock: FakeUltraLock) -> None:
+    result = await _discovered_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SECURITY_PIN: "999999"})
+    assert result["errors"] == {"base": "invalid_pin"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SECURITY_PIN: PIN})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert len(lock.clients) <= 1
+
+
+async def test_pin_with_leading_zero(hass: HomeAssistant, fake_ble, lock: FakeUltraLock) -> None:
+    lock.security_pin = 12345
+    result = await _discovered_flow(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SECURITY_PIN: "012345"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_SECURITY_PIN] == "012345"
+
+
+async def test_already_configured(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_BLUETOOTH}, data=service_info(pairing=True)
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+# ----------------------------------------------------------- setup and entities
+
+
+async def test_setup_reads_state(hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock) -> None:
+    assert loaded_entry.state is ConfigEntryState.LOADED
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_lock_state")
+    assert hass.states.get(entity_id).state == "locked"
+    battery = registry.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_battery")
+    assert hass.states.get(battery).state.isdigit()
+    assert lock.lock_actions == []
+
+
+async def test_lock_entity_disabled_by_default(hass: HomeAssistant, loaded_entry: MockConfigEntry) -> None:
+    entry = er.async_get(hass).async_get(er.async_get(hass).async_get_entity_id("lock", DOMAIN, f"{ADDRESS}_lock"))
+    assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+
+async def test_not_reachable_retries_setup(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+# ------------------------------------------------------------- keypad actions
+
+
+async def test_keypad_code_lifecycle(hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock) -> None:
+    lock.keypad_codes = [keypad_code(8192, 382915, "Family")]
+
+    created = await hass.services.async_call(
+        DOMAIN,
+        "add_keypad_code",
+        {
+            "name": "Delivery",
+            "valid_from": datetime(2027, 1, 10, 8, 0),
+            "valid_until": datetime(2027, 1, 11, 19, 0),
+            "weekdays": ["saturday", "sunday"],
+            "window_from": "08:00",
+            "window_until": "09:00",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    assert created["name"] == "HA-Delivery"
+    code = str(created["code"])
+    assert len(code) == 6 and "0" not in code and not code.startswith("12")
+    assert created["weekdays"] == ["saturday", "sunday"]
+    assert created["from_time"] == "08:00"
+    code_id = created["code_id"]
+
+    listed = await hass.services.async_call(DOMAIN, "list_keypad_codes", {}, blocking=True, return_response=True)
+    rows = {row["code_id"]: row for row in listed["codes"]}
+    assert set(rows) == {8192, code_id}
+    assert all("code" not in row for row in rows.values())
+    assert rows[8192]["managed"] is False and rows[code_id]["managed"] is True
+
+    disabled = await hass.services.async_call(
+        DOMAIN, "disable_keypad_code", {"code_id": code_id}, blocking=True, return_response=True
+    )
+    assert disabled["enabled"] is False
+    updated = await hass.services.async_call(
+        DOMAIN,
+        "update_keypad_code",
+        {"code_id": code_id, "name": "HA-Delivery2", "clear_window": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert updated["name"] == "HA-Delivery2"
+    assert updated["from_time"] is None
+    assert "code" not in updated
+
+    await hass.services.async_call(DOMAIN, "delete_keypad_code", {"code_id": code_id}, blocking=True)
+    assert [c["code_id"] for c in lock.keypad_codes] == [8192]
+    assert lock.keypad_codes[0]["enabled"] == 1
+    assert lock.lock_actions == []
+
+
+@pytest.mark.parametrize("service", ["disable_keypad_code", "enable_keypad_code", "delete_keypad_code"])
+async def test_unmanaged_codes_are_refused(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock, service: str
+) -> None:
+    lock.keypad_codes = [keypad_code(8192, 382915, "Family")]
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, service, {"code_id": 8192}, blocking=True)
+    assert lock.keypad_codes == [keypad_code(8192, 382915, "Family")]
+
+
+async def test_invalid_code_is_refused_without_echo(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock
+) -> None:
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "add_keypad_code", {"name": "HA-X", "code": "123456"}, blocking=True, return_response=True
+        )
+    assert "123456" not in str(err.value)
+    assert lock.keypad_codes == []
+
+
+# ------------------------------------------------------------- keypad event
+
+
+async def test_keypad_action_event(hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock) -> None:
+    events = async_capture_events(hass, EVENT_KEYPAD_ACTION)
+    lock.keypad_codes = [keypad_code(8200, 385729, "HA-Delivery")]
+    lock.log_entries = [
+        {
+            "index": 42,
+            "timestamp": datetime(2026, 12, 5, 9, 30),
+            "auth_id": (0x22).to_bytes(4, "little"),
+            "name": "Keypad",
+            "type": "KEYPAD_ACTION",
+            "data": {"lock_action": "UNLOCK", "source": 0, "completion_status": "SUCCESS", "code_id": 8200},
+        }
+    ]
+    coordinator = loaded_entry.runtime_data
+    coordinator._last_log_index = 41
+    await coordinator.async_request_poll()
+    await hass.async_block_till_done()
+
+    assert len(events) == 1
+    data = events[0].data
+    assert data["code_id"] == 8200
+    assert data["code_name"] == "HA-Delivery"
+    assert data["result"] == "SUCCESS"
+    assert data["managed"] is True
+    assert "385729" not in str(data)
+
+    # Same entry again: no second event.
+    await coordinator.async_request_poll()
+    await hass.async_block_till_done()
+    assert len(events) == 1
+
+
+async def test_first_poll_fires_no_event_for_old_entries(
+    hass: HomeAssistant, config_entry: MockConfigEntry, lock: FakeUltraLock
+) -> None:
+    events = async_capture_events(hass, EVENT_KEYPAD_ACTION)
+    lock.log_entries = [
+        {
+            "index": 7,
+            "timestamp": datetime(2026, 12, 1, 9, 30),
+            "auth_id": (0x22).to_bytes(4, "little"),
+            "name": "Keypad",
+            "type": "KEYPAD_ACTION",
+            "data": {"lock_action": "UNLOCK", "source": 0, "completion_status": "SUCCESS", "code_id": 8192},
+        }
+    ]
+    inject(hass, service_info())
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert events == []
+    assert config_entry.runtime_data._last_log_index == 7
+
+
+# ---------------------------------------------------------------- diagnostics
+
+
+async def test_diagnostics_hide_secrets(
+    hass: HomeAssistant, hass_client, loaded_entry: MockConfigEntry, lock: FakeUltraLock
+) -> None:
+    lock.keypad_codes = [keypad_code(8192, 382915, "Family")]
+    await loaded_entry.runtime_data.async_list_codes()
+    diag = await get_diagnostics_for_config_entry(hass, hass_client, loaded_entry)
+    text = str(diag)
+    creds = loaded_entry.data[CONF_CREDENTIALS]
+    for secret in (PIN, creds["client_private_key"], creds["auth_id"], creds["nuki_public_key"], "382915", "Family"):
+        assert secret not in text
+    assert ADDRESS not in text
+    assert diag["status"]["lock_state"] == "LOCKED"

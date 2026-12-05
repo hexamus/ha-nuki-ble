@@ -69,13 +69,15 @@ announced number of entries has arrived or a status is received, and raises
 
 ## pyNukiBT 0.0.20: issues found (to report / fix upstream)
 
+Proposed fix: [upstream/pyNukiBT-PR.md](upstream/pyNukiBT-PR.md) (items 1, 2, 4, 5, 6).
+
 1. `async_timeout` is imported but not declared as a dependency (works inside
    Home Assistant only because HA installs it).
 2. `_send_encrypted_command` logs the whole payload at INFO level, which
    includes the security PIN and keypad codes. `nuki_ble_lib` masks them with a
    logging filter until this is fixed upstream.
-3. `_send_command(response_retry=0)` is treated as "use the default" (3)
-   because of `if not response_retry`.
+3. `_send_command(response_retry=0)` is treated as "use the default" (3).
+   Not a bug: `response_retry` counts attempts, so 1 means "send once".
 4. `pair()` reads `self._const` before connecting, so it fails unless the
    caller connected first.
 5. No support for the keypad and authorization list messages (0x0009, 0x0027,

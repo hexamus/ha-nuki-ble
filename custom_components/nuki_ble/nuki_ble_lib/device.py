@@ -19,8 +19,9 @@ Safety:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -213,6 +214,21 @@ class NukiBleDevice(NukiDevice):
         return await super().pair(security_pin=security_pin)
 
     # ---------------------------------------------------------- safety guard
+
+    @contextlib.contextmanager
+    def lock_actions_allowed(self) -> Iterator[None]:
+        """Allow lock actions for the duration of the block only.
+
+        Meant for a caller that has its own, explicit authorization for one
+        action (e.g. a lock entity the user enabled), so that the device
+        object stays protected the rest of the time.
+        """
+        previous = self._allow_lock_actions
+        self._allow_lock_actions = True
+        try:
+            yield
+        finally:
+            self._allow_lock_actions = previous
 
     def _check_lock_actions_allowed(self) -> None:
         if not self._allow_lock_actions:

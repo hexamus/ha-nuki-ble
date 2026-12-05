@@ -1,0 +1,300 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "description": "Choose the Nuki lock to add.",
+        "data": {
+          "address": "Lock"
+        }
+      },
+      "pair": {
+        "title": "Pair with {name}",
+        "description": "This adds one authorization named \"Home Assistant\" to the lock and changes nothing else.\n\n1. In the Nuki app, check that Bluetooth pairing is allowed (Smart Lock Ultra / 5th generation).\n2. Put the lock in pairing mode: press its button for about 5 seconds, until the light ring stays on.\n3. Enter the security PIN of the lock (6 digits on 5th generation locks) and submit within 30 seconds.\n\nThe PIN is needed to manage keypad codes and read the activity log. It is stored in Home Assistant and never written to the logs.",
+        "data": {
+          "security_pin": "Security PIN"
+        }
+      },
+      "reauth_confirm": {
+        "title": "New security PIN for {name}",
+        "description": "The lock refused the stored security PIN. Enter the current one. The lock does not need to be in pairing mode.",
+        "data": {
+          "security_pin": "Security PIN"
+        }
+      }
+    },
+    "error": {
+      "invalid_pin_format": "The security PIN must have 4 to 6 digits (6 on 5th generation locks).",
+      "invalid_pin": "The lock refused this security PIN.",
+      "not_pairing_mode": "The lock is not in pairing mode. Press its button for about 5 seconds, then submit again.",
+      "not_found": "Home Assistant does not see the lock right now. Check the Bluetooth adapter or proxy near the door.",
+      "cannot_connect": "Could not connect to the lock. Try again.",
+      "pairing_failed": "The lock refused the pairing."
+    },
+    "abort": {
+      "already_configured": "This lock is already set up.",
+      "no_devices_found": "No Nuki lock found over Bluetooth.",
+      "not_supported": "This device is not supported.",
+      "reauth_successful": "The security PIN was updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "poll_interval": "Poll interval"
+        },
+        "data_description": {
+          "poll_interval": "Minutes between two readings when the lock reports no change. Changes are read as soon as the lock advertises them."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "lock_state": {
+        "name": "Lock state",
+        "state": {
+          "uncalibrated": "Uncalibrated",
+          "locked": "Locked",
+          "unlocking": "Unlocking",
+          "unlocked": "Unlocked",
+          "locking": "Locking",
+          "unlatched": "Unlatched",
+          "unlocked_lock_n_go": "Unlocked (Lock 'n' Go)",
+          "unlatching": "Unlatching",
+          "calibration": "Calibration",
+          "boot_run": "Boot run",
+          "motor_blocked": "Motor blocked",
+          "undefined": "Undefined"
+        }
+      },
+      "door_sensor_state": {
+        "name": "Door sensor",
+        "state": {
+          "unavailable": "Unavailable",
+          "deactivated": "Deactivated",
+          "door_closed": "Closed",
+          "door_opened": "Open",
+          "door_state_unkown": "Unknown",
+          "calibrating": "Calibrating",
+          "uncalibrated": "Uncalibrated",
+          "tampered": "Tampered",
+          "unkown": "Unknown"
+        }
+      },
+      "last_action": {
+        "name": "Last action"
+      },
+      "last_action_trigger": {
+        "name": "Last action trigger"
+      },
+      "last_action_author": {
+        "name": "Last action by"
+      }
+    },
+    "binary_sensor": {
+      "keypad_battery_critical": {
+        "name": "Keypad battery"
+      },
+      "door_sensor_battery_critical": {
+        "name": "Door sensor battery"
+      }
+    }
+  },
+  "selector": {
+    "weekdays": {
+      "options": {
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday"
+      }
+    }
+  },
+  "services": {
+    "add_keypad_code": {
+      "name": "Add keypad code",
+      "description": "Adds a keypad code. The name gets the HA- prefix if it is missing. The response contains the ID and the code.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Lock",
+          "description": "The lock to use (needed only when several locks are set up)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Up to 20 bytes, prefix included."
+        },
+        "code": {
+          "name": "Code",
+          "description": "6 digits from 1 to 9, not starting with 12. Random when empty."
+        },
+        "valid_from": {
+          "name": "Valid from",
+          "description": "Start of validity. Without a timezone, Home Assistant's timezone is used."
+        },
+        "valid_until": {
+          "name": "Valid until",
+          "description": "End of validity."
+        },
+        "weekdays": {
+          "name": "Weekdays",
+          "description": "Days on which the code works. Empty: every day."
+        },
+        "window_from": {
+          "name": "Daily from",
+          "description": "Start of the daily time window (local time of the lock). Set with 'Daily until'."
+        },
+        "window_until": {
+          "name": "Daily until",
+          "description": "End of the daily time window."
+        }
+      }
+    },
+    "update_keypad_code": {
+      "name": "Update keypad code",
+      "description": "Changes a keypad code created by this integration (name starting with HA-). Fields left empty keep their value.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Lock",
+          "description": "The lock to use (needed only when several locks are set up)."
+        },
+        "code_id": {
+          "name": "Code ID",
+          "description": "ID of the keypad code, as returned by the list or add action."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New name."
+        },
+        "code": {
+          "name": "Code",
+          "description": "New code."
+        },
+        "valid_from": {
+          "name": "Valid from",
+          "description": "Start of validity. Without a timezone, Home Assistant's timezone is used."
+        },
+        "valid_until": {
+          "name": "Valid until",
+          "description": "End of validity."
+        },
+        "weekdays": {
+          "name": "Weekdays",
+          "description": "Days on which the code works. Empty: every day."
+        },
+        "window_from": {
+          "name": "Daily from",
+          "description": "Start of the daily time window (local time of the lock). Set with 'Daily until'."
+        },
+        "window_until": {
+          "name": "Daily until",
+          "description": "End of the daily time window."
+        },
+        "clear_dates": {
+          "name": "Remove dates",
+          "description": "Remove the validity dates."
+        },
+        "clear_weekdays": {
+          "name": "Every day",
+          "description": "Remove the weekday restriction."
+        },
+        "clear_window": {
+          "name": "Remove daily window",
+          "description": "Remove the daily time window."
+        }
+      }
+    },
+    "enable_keypad_code": {
+      "name": "Enable keypad code",
+      "description": "Enables a keypad code created by this integration.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Lock",
+          "description": "The lock to use (needed only when several locks are set up)."
+        },
+        "code_id": {
+          "name": "Code ID",
+          "description": "ID of the keypad code, as returned by the list or add action."
+        }
+      }
+    },
+    "disable_keypad_code": {
+      "name": "Disable keypad code",
+      "description": "Disables a keypad code created by this integration.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Lock",
+          "description": "The lock to use (needed only when several locks are set up)."
+        },
+        "code_id": {
+          "name": "Code ID",
+          "description": "ID of the keypad code, as returned by the list or add action."
+        }
+      }
+    },
+    "delete_keypad_code": {
+      "name": "Delete keypad code",
+      "description": "Deletes a keypad code created by this integration.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Lock",
+          "description": "The lock to use (needed only when several locks are set up)."
+        },
+        "code_id": {
+          "name": "Code ID",
+          "description": "ID of the keypad code, as returned by the list or add action."
+        }
+      }
+    },
+    "list_keypad_codes": {
+      "name": "List keypad codes",
+      "description": "Returns the keypad codes of the lock (without the codes themselves).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Lock",
+          "description": "The lock to use (needed only when several locks are set up)."
+        },
+        "refresh": {
+          "name": "Read from the lock",
+          "description": "Read the list from the lock instead of the last known one."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_reachable": {
+      "message": "The lock is not reachable over Bluetooth right now."
+    },
+    "entry_not_found": {
+      "message": "This lock is not set up or not loaded."
+    },
+    "entry_required": {
+      "message": "Several locks are set up: choose one."
+    },
+    "window_incomplete": {
+      "message": "Give both the start and the end of the daily time window."
+    },
+    "nothing_to_change": {
+      "message": "Nothing to change."
+    },
+    "unmanaged_code": {
+      "message": "Refused: {error}"
+    },
+    "invalid_request": {
+      "message": "Invalid request: {error}"
+    },
+    "not_confirmed": {
+      "message": "The lock did not confirm the change: {error}"
+    },
+    "lock_error": {
+      "message": "The lock reported an error: {error}"
+    },
+    "communication_error": {
+      "message": "Communication with the lock failed ({error}). Try again."
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Nuki BLE for Home Assistant (unofficial)
 
-> **Work in progress — not usable in Home Assistant yet.**
+> **Work in progress — preview, not released yet.**
 > This is an **unofficial** community project. It is not affiliated with,
 > endorsed by or supported by Nuki Home Solutions GmbH. "Nuki" is their trademark.
 
@@ -9,7 +9,40 @@ Goal: a Home Assistant custom integration that talks to Nuki smart locks
 on managing **Keypad codes** (including temporary codes), and support for the
 **5th generation / Smart Lock Ultra** protocol.
 
-## Current state: library and command line tool
+## Home Assistant integration (preview)
+
+Domain `nuki_ble`. It needs a Bluetooth adapter or an ESPHome Bluetooth proxy
+(with active connections) within reach of the lock.
+
+Installation for testing: in HACS, add this repository as a custom repository
+(type "Integration"), install "Nuki BLE (unofficial)" and restart Home
+Assistant. Or copy `custom_components/nuki_ble` into your `config/custom_components`.
+
+Setup: in the Nuki app, allow Bluetooth pairing; put the lock in pairing mode
+(press its button about 5 seconds) and add the integration (it is usually
+discovered). Pairing adds one authorization named "Home Assistant" and asks
+for the security PIN, which is needed for keypad codes and the activity log.
+
+- **No permanent connection**: the integration connects when the lock
+  advertises a state change, once per poll interval (60 minutes by default,
+  in the options), and for actions; it always disconnects afterwards.
+- **Entities**: lock state, door sensor, battery, last action, its trigger and
+  author; critical battery of the lock, keypad and door sensor; door. A `lock`
+  entity exists but is **disabled by default** (the lock is often already in
+  Home Assistant through Matter).
+- **Actions**: `nuki_ble.add_keypad_code` (response: ID and code),
+  `update_keypad_code`, `enable_keypad_code`, `disable_keypad_code`,
+  `delete_keypad_code`, `list_keypad_codes` (response, without the codes).
+  Only codes whose name starts with `HA-` can be changed or deleted; the prefix
+  is added to new codes. Dates without a timezone use Home Assistant's
+  timezone; the daily time window is the lock's local time.
+- **Event** `nuki_ble_keypad_action`: `code_id`, `code_name`, `managed`,
+  `action`, `result`, `timestamp`, for each keypad use found in the activity
+  log.
+- PIN and keys are stored in the config entry and masked in diagnostics; codes
+  are never logged.
+
+## Library and command line tool
 
 `nuki_ble_lib` is a Python library built on
 [pyNukiBT](https://github.com/ronengr/pyNukiBT). It adds reading of keypad
@@ -104,12 +137,30 @@ nuki-ble keypad-delete --address AA:BB:CC:DD:EE:FF --id 8200
 
 ## Development
 
+The library lives in `custom_components/nuki_ble/nuki_ble_lib` (installed with
+the integration by HACS); `pip install -e .` installs the same code as the
+`nuki_ble_lib` package with the CLI.
+
 ```bash
 pip install -e ".[test]"
 ```
 
 ```bash
 pytest
+```
+
+Home Assistant tests (Python 3.14):
+
+```bash
+pip install pytest-homeassistant-custom-component
+```
+
+```bash
+pip install $(python scripts/ha_test_requirements.py)
+```
+
+```bash
+pytest tests_ha
 ```
 
 The tests run against a simulated Smart Lock Ultra that speaks the real
