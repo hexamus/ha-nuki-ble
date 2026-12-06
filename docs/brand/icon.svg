@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 26 476 480" width="512" height="512">
+  <!-- Original icon for the unofficial nuki_ble integration: a padlock with a Bluetooth rune. -->
+  <path d="M146 228 V164 a110 110 0 0 1 220 0 V228" fill="none" stroke="#37474F" stroke-width="52" stroke-linecap="round"/>
+  <rect x="76" y="212" width="360" height="292" rx="64" fill="#03A9F4"/>
+  <path d="M206 300 L306 392 L256 438 V254 L306 300 L206 392" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
