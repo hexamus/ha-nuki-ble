@@ -6,6 +6,8 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-06
+
 ### Added
 
 - Brand icon shipped in the integration (`brand/`), shown by Home Assistant
@@ -48,5 +50,6 @@ First public release.
   could run at the same time.
 - Door sensor entities are unavailable when no door sensor is paired.
 
-[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/hexamus/ha-nuki-ble/releases/tag/v0.2.0
