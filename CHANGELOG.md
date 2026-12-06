@@ -6,6 +6,8 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 First public release.
 
 ### Added
@@ -40,3 +42,6 @@ First public release.
 - A re-authentication reloaded the entry twice, so two connections to the lock
   could run at the same time.
 - Door sensor entities are unavailable when no door sensor is paired.
+
+[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hexamus/ha-nuki-ble/releases/tag/v0.2.0
