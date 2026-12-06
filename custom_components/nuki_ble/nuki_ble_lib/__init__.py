@@ -4,7 +4,7 @@ Built on pyNukiBT (MIT, (c) 2023 ronengr); protocol details cross-checked with
 I-Connect/NukiBleEsp32 (MIT, (c) 2024 I-Connect). Not affiliated with Nuki.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 from .credentials import Credentials
 from .device import (
