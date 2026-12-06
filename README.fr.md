@@ -45,6 +45,10 @@ Prérequis : Home Assistant 2025.10 ou plus récent, et un adaptateur Bluetooth
 ou un [proxy Bluetooth ESPHome](https://esphome.io/components/bluetooth_proxy.html)
 avec connexions actives, à portée de la serrure.
 
+Vous avez testé une autre serrure, un autre clavier ou un autre adaptateur
+Bluetooth ? Partagez le résultat dans un
+[rapport de test matériel](https://github.com/hexamus/ha-nuki-ble/issues/new?template=hardware_report.yml).
+
 ## Installation
 
 Avec [HACS](https://hacs.xyz/) : HACS › ⋮ › Dépôts personnalisés, ajoutez

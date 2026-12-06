@@ -9,6 +9,7 @@ All notable changes to this project. The format follows
 ### Added
 
 - Keypad code guide, in English and French (`docs/keypad-codes.md`).
+- Issue form for hardware test reports.
 
 ## [0.2.1] - 2026-12-06
 

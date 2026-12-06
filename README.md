@@ -44,6 +44,9 @@ Requirements: Home Assistant 2025.10 or later, and a Bluetooth adapter or an
 [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
 with active connections within reach of the lock.
 
+Tested another lock, keypad or Bluetooth adapter? Please share the result in a
+[hardware test report](https://github.com/hexamus/ha-nuki-ble/issues/new?template=hardware_report.yml).
+
 ## Installation
 
 With [HACS](https://hacs.xyz/): HACS › ⋮ › Custom repositories, add
