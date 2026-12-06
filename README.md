@@ -41,6 +41,25 @@ for the security PIN, which is needed for keypad codes and the activity log.
   log.
 - PIN and keys are stored in the config entry and masked in diagnostics; codes
   are never logged.
+- **Linked lock entity** (option): if the lock is also in Home Assistant through
+  another integration (for example Matter), pick that entity in the options.
+  When its state changes, the integration reads the lock a few seconds later,
+  so the last action, its author and keypad events show up quickly.
+
+### Troubleshooting
+
+- **The lock is seen but every connection times out.** The lock accepts one
+  Bluetooth connection at a time: close the Nuki app on nearby phones (or turn
+  their Bluetooth off for a few minutes). If it still fails while the Nuki app
+  connects fine, the Bluetooth adapter may be stuck: unplug and replug it (for
+  an adapter passed through to a virtual machine, a restart of Home Assistant
+  is not enough).
+- **Weak signal.** Around -80 dBm, advertisements are received but connections
+  often fail. Move the adapter closer or add an ESPHome Bluetooth proxy near
+  the door.
+- **Home Assistant asks to re-authenticate the lock.** The security PIN was
+  changed in the Nuki app; enter the new one in the re-authentication form.
+- A warning about the `construct` version comes from pyNukiBT and is harmless.
 
 ## Library and command line tool
 

@@ -14,7 +14,7 @@ from typing import Any
 import voluptuous as vol
 from bleak import BleakError
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
@@ -212,8 +212,13 @@ class NukiBleConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class NukiBleOptionsFlow(OptionsFlow):
-    """Poll interval, and a lock entity whose changes trigger a read."""
+class NukiBleOptionsFlow(OptionsFlowWithReload):
+    """Poll interval, and a lock entity whose changes trigger a read.
+
+    Home Assistant reloads the entry when the options change. There is no
+    update listener: with one, a reauth would reload the entry twice and two
+    coordinators would talk to the lock at the same time.
+    """
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:

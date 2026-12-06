@@ -65,7 +65,32 @@ announced number of entries has arrived or a status is received, and raises
 - iBeacon (manufacturer 76, type 0x02); bit 0 of the last byte (signal power)
   is set when the lock state changed and has not been read yet.
 - In pairing mode, the pairing service UUID appears in the advertisement.
-- To check on hardware: the beacon proximity UUID of a 5th generation lock.
+
+Checked on a 5th generation lock (firmware 5.10.6):
+
+- iBeacon proximity UUID `a92ee200-5501-11e4-916c-0800200c9a66`; major and
+  minor together are the Nuki ID.
+- Service data for `a92ee300-5501-11e4-916c-0800200c9a66` (the Ultra pairing
+  service) holding the Nuki ID is present **all the time**, not only in
+  pairing mode. Pairing mode cannot be detected from the advertisement.
+- The last byte of the iBeacon was `0xC9` (bit 0 set) for hours without any
+  change on the lock; the meaning of bit 0 on this generation is not
+  confirmed. The integration only uses its rising edge.
+- Home Assistant forwards an advertisement to integrations only when its
+  content changes. A lock whose advertisement stays the same is never polled
+  by advertisements alone: the integration also polls on a timer.
+
+## Activity log
+
+- A keypad action is logged as `KEYPAD_ACTION` with the code ID (0 for a
+  wrong code) and a completion status: `SUCCESS`, or `INVALID_CODE` for a
+  wrong code (checked on hardware). The action is the one configured for the
+  keypad (`UNLATCH` on the test lock).
+- After a keypad action, the "last lock action trigger" of the keyturner
+  state is `SYSTEM`, not a keypad-specific value.
+- A wrong code does not change the lock state, so it is not seen by other
+  integrations (Matter) and does not trigger a read: it shows up at the next
+  read.
 
 ## pyNukiBT 0.0.20: issues found (to report / fix upstream)
 
@@ -85,3 +110,12 @@ Proposed fix: [upstream/pyNukiBT-PR.md](upstream/pyNukiBT-PR.md) (items 1, 2, 4,
    count message followed by entries.
 6. Keypad and authorization names are decoded strictly; the Keypad 2.0 can leave
    non-UTF-8 bytes in the padding (already handled for log entries).
+7. `connect()` returns early when the Bleak client says it is connected; after
+   a dropped link the client can still say so, and every command then fails
+   ("Not connected"). `nuki_ble_lib` users should use a new device object
+   after a failure (the integration does).
+8. `send_retry` defaults to 10 attempts per command, which keeps an action
+   busy for minutes when the lock is out of reach. The integration uses 3.
+9. A warning at import says that pyNukiBT wants construct 2.10.70 or above.
+   Home Assistant pins construct 2.10.68; everything this project uses works
+   with it (all tests run against 2.10.68).
