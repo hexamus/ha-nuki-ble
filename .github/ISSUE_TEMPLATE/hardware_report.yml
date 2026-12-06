@@ -1,0 +1,113 @@
+name: Hardware test report / Rapport de test matériel
+description: Tell us how the integration works with your lock, keypad and Bluetooth setup. / Dites-nous comment l'intégration fonctionne avec votre matériel.
+title: "[Hardware] <lock model> + <Bluetooth adapter>"
+labels: ["hardware report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! Answers in English or French are both fine.
+        Merci de tester ! Vous pouvez répondre en français ou en anglais.
+
+        **Never post** a keypad code, your security PIN, pairing keys or your lock's Bluetooth address.
+        **Ne publiez jamais** un code du clavier, votre PIN de sécurité, des clés d'appairage ni l'adresse Bluetooth de la serrure.
+
+  - type: dropdown
+    id: lock
+    attributes:
+      label: Lock model / Modèle de serrure
+      options:
+        - Smart Lock Pro (5th gen)
+        - Smart Lock Ultra
+        - Smart Lock (5th gen)
+        - Smart Lock Go
+        - Smart Lock 4th gen / 4th gen Pro
+        - Smart Lock 3.0 / 3.0 Pro
+        - Smart Lock 2.0 or older
+        - Other (say below) / Autre (préciser plus bas)
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Lock firmware / Firmware de la serrure
+      description: Shown on the lock's device page in Home Assistant (Firmware), or in the Nuki app. / Visible sur la page de l'appareil dans Home Assistant (Firmware), ou dans l'app Nuki.
+      placeholder: "5.0.12"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: keypad
+    attributes:
+      label: Keypad / Clavier
+      options:
+        - Keypad 2 (fingerprint)
+        - Keypad (1st gen)
+        - No keypad / Pas de clavier
+    validations:
+      required: true
+
+  - type: input
+    id: other_links
+    attributes:
+      label: Other connections to the lock / Autres connexions à la serrure
+      description: Matter, Bridge, Nuki Web, Wi-Fi, door sensor… / Matter, Bridge, Nuki Web, Wi-Fi, capteur de porte…
+      placeholder: "Matter over Thread, door sensor"
+
+  - type: textarea
+    id: bluetooth
+    attributes:
+      label: Bluetooth setup / Bluetooth utilisé
+      description: |
+        Adapter model, or ESPHome Bluetooth proxy (board and ESPHome version), and the distance to the lock.
+        Modèle de l'adaptateur, ou proxy Bluetooth ESPHome (carte et version d'ESPHome), et distance à la serrure.
+      placeholder: "USB dongle XYZ on a VM, about 4 m through one wall"
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Home Assistant and integration versions / Versions de Home Assistant et de l'intégration
+      placeholder: "HA 2026.12.1, nuki_ble 0.2.1"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works / Ce qui fonctionne
+      description: Tick what you tested and saw working. / Cochez ce que vous avez testé et qui marche.
+      options:
+        - label: Discovery and pairing / Découverte et appairage
+        - label: Sensors (state, battery, door) follow the lock / Les capteurs suivent la serrure
+        - label: list_keypad_codes lists my codes / liste mes codes
+        - label: add_keypad_code (test code HA-…) / ajout d'un code de test
+        - label: update, disable and enable that code / modification, désactivation, réactivation
+        - label: delete_keypad_code on that code / suppression de ce code
+        - label: nuki_ble_keypad_action event on a keypad use / événement à l'utilisation du clavier
+        - label: Lock entity (lock/unlock) / Entité serrure (verrouiller/déverrouiller)
+
+  - type: textarea
+    id: problems
+    attributes:
+      label: What does not work, or behaves oddly / Ce qui ne marche pas, ou bizarrement
+      description: What you did, what you expected, what happened. / Ce que vous avez fait, ce que vous attendiez, ce qui s'est passé.
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / Diagnostics
+      description: |
+        Settings → Devices & services → Nuki BLE → ⋮ → Download diagnostics, then drag the file here. Keys, PIN, address and names are masked.
+        Paramètres → Appareils et services → Nuki BLE → ⋮ → Télécharger les diagnostics, puis glissez le fichier ici. Clés, PIN, adresse et noms sont masqués.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Journaux
+      description: |
+        Relevant lines for `custom_components.nuki_ble`. Remove any Bluetooth address (XX:XX:XX:XX:XX:XX) before posting.
+        Lignes utiles pour `custom_components.nuki_ble`. Retirez toute adresse Bluetooth avant de publier.
+      render: text
