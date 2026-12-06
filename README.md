@@ -91,6 +91,9 @@ after each action.
 
 ## Actions
 
+Step-by-step guide with examples (temporary codes, guest code by
+notification, nightly clean-up): [Managing keypad codes](docs/keypad-codes.md).
+
 All actions take an optional `config_entry_id` (needed only with several
 locks).
 
