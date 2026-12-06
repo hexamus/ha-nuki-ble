@@ -94,6 +94,9 @@ après chaque action.
 
 ## Actions
 
+Guide pas à pas avec des exemples (codes temporaires, code invité par
+notification, nettoyage automatique) : [Gérer les codes du clavier](docs/keypad-codes.fr.md).
+
 Toutes les actions acceptent un `config_entry_id` facultatif (utile seulement
 avec plusieurs serrures).
 
