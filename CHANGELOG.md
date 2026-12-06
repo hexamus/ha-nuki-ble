@@ -6,6 +6,11 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Brand icon shipped in the integration (`brand/`), shown by Home Assistant
+  2026.3 and later.
+
 ## [0.2.0] - 2026-12-06
 
 First public release.
