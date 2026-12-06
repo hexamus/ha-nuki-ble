@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to this project. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+First public release.
+
+### Added
+
+- Home Assistant integration `nuki_ble`: Bluetooth discovery, pairing with the
+  security PIN (leading zeros kept), re-authentication, options (poll interval,
+  linked lock entity), diagnostics with secrets masked.
+- Keypad code actions: `add_keypad_code` (returns the ID and the code),
+  `update_keypad_code`, `enable_keypad_code`, `disable_keypad_code`,
+  `delete_keypad_code`, `list_keypad_codes` (without the codes). Only codes
+  whose name starts with `HA-` can be changed or deleted; every change is read
+  back from the lock.
+- Event `nuki_ble_keypad_action` for each keypad use, wrong codes included.
+- Sensors: lock state, door sensor, battery, last action, its trigger and
+  author; binary sensors for the door and critical batteries. A lock entity,
+  disabled by default.
+- Reads on a timer, on the "state changed" bit of the lock's beacon, a few
+  seconds after a linked lock entity changes (for example the same lock in
+  Matter), and after actions. No permanent connection.
+- `nuki_ble_lib` library and `nuki-ble` command line tool, built on pyNukiBT:
+  keypad codes and authorizations, PINs and codes masked in logs, lock actions
+  refused by default.
+- English and French translations.
+
+### Fixed during testing on a 5th generation lock
+
+- A lock whose advertisement does not change was read only once (Home
+  Assistant forwards only changed advertisements).
+- After a dropped link, every command failed until a restart; each exchange
+  now uses a fresh connection.
+- A keypad code list cut short was accepted as complete.
+- A re-authentication reloaded the entry twice, so two connections to the lock
+  could run at the same time.
+- Door sensor entities are unavailable when no door sensor is paired.
