@@ -196,7 +196,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         if not changes:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="nothing_to_change")
         updated = await _guarded(
-            coordinator.async_change_code(lambda device, pin: device.update_keypad_code(pin, code_id, **changes))
+            coordinator.async_change_code(
+                lambda device, pin: device.update_keypad_code(pin, code_id, **changes), code_id=code_id
+            )
         )
         _LOGGER.info("Keypad code %s updated", code_id)
         return _code_response(updated, include_code=ATTR_CODE in call.data)
@@ -206,7 +208,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
             coordinator = _coordinator(hass, call)
             code_id = call.data[ATTR_CODE_ID]
             updated = await _guarded(
-                coordinator.async_change_code(lambda device, pin: device.set_keypad_code_enabled(pin, code_id, enabled))
+                coordinator.async_change_code(
+                    lambda device, pin: device.set_keypad_code_enabled(pin, code_id, enabled), code_id=code_id
+                )
             )
             _LOGGER.info("Keypad code %s %s", code_id, "enabled" if enabled else "disabled")
             return _code_response(updated)

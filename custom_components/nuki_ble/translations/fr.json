@@ -42,10 +42,12 @@
     "step": {
       "init": {
         "data": {
-          "poll_interval": "Intervalle de lecture"
+          "poll_interval": "Intervalle de lecture",
+          "trigger_entity": "Entité de serrure liée"
         },
         "data_description": {
-          "poll_interval": "Minutes entre deux lectures quand la serrure ne signale aucun changement. Les changements sont lus dès que la serrure les annonce."
+          "poll_interval": "Minutes entre deux lectures régulières. La serrure est aussi lue quand son annonce Bluetooth signale un changement.",
+          "trigger_entity": "Facultatif. La même serrure dans une autre intégration (par exemple Matter). Quand son état change, cette intégration lit la serrure quelques secondes plus tard, pour afficher vite la dernière action et son auteur."
         }
       }
     }
@@ -72,7 +74,6 @@
       "door_sensor_state": {
         "name": "Capteur de porte",
         "state": {
-          "unavailable": "Indisponible",
           "deactivated": "Désactivé",
           "door_closed": "Fermée",
           "door_opened": "Ouverte",

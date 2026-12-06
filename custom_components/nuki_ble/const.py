@@ -10,6 +10,9 @@ CONF_CREDENTIALS: Final = "credentials"
 CONF_SECURITY_PIN: Final = "security_pin"
 
 OPT_POLL_INTERVAL: Final = "poll_interval"
+# A lock entity (e.g. the same lock in Matter) whose state changes trigger a read.
+OPT_TRIGGER_ENTITY: Final = "trigger_entity"
+TRIGGER_DELAY: Final = 5  # seconds
 DEFAULT_POLL_INTERVAL: Final = 60  # minutes
 MIN_POLL_INTERVAL: Final = 15
 MAX_POLL_INTERVAL: Final = 1440

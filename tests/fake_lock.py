@@ -94,6 +94,7 @@ class _Client:
 class FakeUltraLock:
     security_pin: int = 123456
     pairing_mode: bool = True
+    door_sensor_state: str = "DOOR_CLOSED"
     keypad_codes: list[dict[str, Any]] = field(default_factory=list)
     authorizations: list[dict[str, Any]] = field(default_factory=list)
     log_entries: list[dict[str, Any]] = field(default_factory=list)
@@ -362,7 +363,7 @@ class FakeUltraLock:
             "last_lock_action": "LOCK",
             "last_lock_action_trigger": "AUTO_LOCK",
             "last_lock_action_completion_status": "SUCCESS",
-            "door_sensor_state": "DOOR_CLOSED",
+            "door_sensor_state": self.door_sensor_state,
             "nightmode_active": 0,
             "accessory_battery_state": 0x01,  # keypad battery reported, not critical
             "remote_access_status": None,

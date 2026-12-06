@@ -82,7 +82,7 @@ async def test_keypad_codes(paired, lock, ble_device):
     assert codes[0].as_dict(include_code=True)["code"] == 382915
 
 
-@pytest.mark.parametrize(("send_count", "send_status"), [(True, False), (True, True), (False, True)])
+@pytest.mark.parametrize(("send_count", "send_status"), [(True, False), (True, True)])
 async def test_list_end_detection(paired, lock, ble_device, send_count, send_status):
     lock.keypad_codes = [keypad_code(i, 111111 + i, f"c{i}") for i in range(1, 6)]
     lock.send_list_count = send_count
@@ -108,6 +108,25 @@ async def test_incomplete_list_raises(paired, lock, ble_device):
     lock.drop_after_entries = 2
     device = paired.device(ble_device=ble_device)
     device.list_timeout = 0.2
+    with pytest.raises(IncompleteListError):
+        await device.request_keypad_codes(PIN)
+
+
+async def test_status_before_all_entries_raises(paired, lock, ble_device):
+    """Entries lost over the air: the closing status must not end a short list."""
+    lock.keypad_codes = [keypad_code(i, 111111 + i, f"c{i}") for i in range(1, 7)]
+    lock.drop_after_entries = 3
+    lock.send_list_status = True
+    device = paired.device(ble_device=ble_device)
+    with pytest.raises(IncompleteListError, match="3 of 6"):
+        await device.request_keypad_codes(PIN)
+
+
+async def test_list_without_count_message_raises(paired, lock, ble_device):
+    lock.keypad_codes = [keypad_code(i, 111111 + i, f"c{i}") for i in range(1, 4)]
+    lock.send_list_count = False
+    lock.send_list_status = True
+    device = paired.device(ble_device=ble_device)
     with pytest.raises(IncompleteListError):
         await device.request_keypad_codes(PIN)
 

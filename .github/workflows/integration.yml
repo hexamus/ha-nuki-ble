@@ -17,8 +17,8 @@ jobs:
           python-version: "3.14"
       - name: Install Home Assistant test harness
         run: |
-          pip install pytest-homeassistant-custom-component
+          pip install pytest-homeassistant-custom-component pytest-cov
           pip install $(python scripts/ha_test_requirements.py)
           pip install -e .
       - name: Tests (Home Assistant with the simulated lock)
-        run: pytest -q tests_ha
+        run: pytest -q tests tests_ha --cov=custom_components/nuki_ble --cov-report=term-missing --cov-fail-under=85

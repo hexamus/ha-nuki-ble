@@ -14,10 +14,12 @@ from typing import Any
 import voluptuous as vol
 from bleak import BleakError
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -39,6 +41,7 @@ from .const import (
     MAX_POLL_INTERVAL,
     MIN_POLL_INTERVAL,
     OPT_POLL_INTERVAL,
+    OPT_TRIGGER_ENTITY,
 )
 from .coordinator import NukiBleConfigEntry
 from .nuki_ble_lib import Credentials, NukiBleDevice, validate_security_pin
@@ -209,18 +212,33 @@ class NukiBleConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class NukiBleOptionsFlow(OptionsFlow):
-    """Poll interval."""
+class NukiBleOptionsFlow(OptionsFlowWithReload):
+    """Poll interval, and a lock entity whose changes trigger a read.
+
+    Home Assistant reloads the entry when the options change. There is no
+    update listener: with one, a reauth would reload the entry twice and two
+    coordinators would talk to the lock at the same time.
+    """
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data={OPT_POLL_INTERVAL: int(user_input[OPT_POLL_INTERVAL])})
-        current = self.config_entry.options.get(OPT_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
+            data: dict[str, Any] = {OPT_POLL_INTERVAL: int(user_input[OPT_POLL_INTERVAL])}
+            if trigger := user_input.get(OPT_TRIGGER_ENTITY):
+                data[OPT_TRIGGER_ENTITY] = trigger
+            return self.async_create_entry(data=data)
+        options = self.config_entry.options
+        trigger_key = (
+            vol.Optional(OPT_TRIGGER_ENTITY, description={"suggested_value": options[OPT_TRIGGER_ENTITY]})
+            if options.get(OPT_TRIGGER_ENTITY)
+            else vol.Optional(OPT_TRIGGER_ENTITY)
+        )
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Required(OPT_POLL_INTERVAL, default=current): NumberSelector(
+                    vol.Required(
+                        OPT_POLL_INTERVAL, default=options.get(OPT_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
+                    ): NumberSelector(
                         NumberSelectorConfig(
                             min=MIN_POLL_INTERVAL,
                             max=MAX_POLL_INTERVAL,
@@ -228,7 +246,8 @@ class NukiBleOptionsFlow(OptionsFlow):
                             mode=NumberSelectorMode.BOX,
                             unit_of_measurement="min",
                         )
-                    )
+                    ),
+                    trigger_key: EntitySelector(EntitySelectorConfig(domain="lock")),
                 }
             ),
         )
