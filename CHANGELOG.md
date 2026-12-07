@@ -6,6 +6,16 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-07
+
+### Fixed
+
+- After a failed read (for instance right after a restart), the lock is read
+  again after 1, then 2, then every 5 minutes until it works, instead of at the
+  next poll interval: the entities no longer stay unavailable for up to an hour.
+- A keypad code action that reaches the lock while the last read failed now
+  reads the state right away.
+
 ## [0.2.2] - 2026-12-07
 
 ### Added
@@ -59,7 +69,8 @@ First public release.
   could run at the same time.
 - Door sensor entities are unavailable when no door sensor is paired.
 
-[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.2...HEAD
-[0.2.2]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.1...v0.2.2
+[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/hexamus/ha-nuki-ble/compare/V0.2.2...v0.2.3
+[0.2.2]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.1...V0.2.2
 [0.2.1]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/hexamus/ha-nuki-ble/releases/tag/v0.2.0

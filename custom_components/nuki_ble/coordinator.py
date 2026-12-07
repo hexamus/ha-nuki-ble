@@ -10,7 +10,9 @@ disconnects:
 - when the "state changed" bit of the lock's iBeacon goes from 0 to 1;
 - a few seconds after the state of a linked lock entity changes (for
   instance the same lock in Matter), when one is set in the options;
-- after a lock action. Keypad code actions connect on demand.
+- after a lock action. Keypad code actions connect on demand;
+- after a failed read: again after 1, then 2, then every 5 minutes until a
+  read works, and right away when a keypad code action reaches the lock.
 
 Every exchange with the lock goes through :meth:`NukiBleCoordinator.async_run`,
 which serializes them, uses a fresh connection each time and always
@@ -48,6 +50,7 @@ from .const import (
     MIN_SECONDS_BETWEEN_POLLS,
     OPT_POLL_INTERVAL,
     OPT_TRIGGER_ENTITY,
+    RETRY_DELAYS,
     TRIGGER_DELAY,
 )
 from .nuki_ble_lib import Credentials, KeypadCode, LockStatus, LogEntry, NukiBleDevice, validate_security_pin
@@ -96,6 +99,8 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         self._device: NukiBleDevice | None = None
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._last_log_index: int | None = None
+        self._retry_attempt = 0
+        self._cancel_retry: CALLBACK_TYPE | None = None
         super().__init__(
             hass,
             _LOGGER,
@@ -135,6 +140,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
                 cancel_on_shutdown=True,
             ),
             self._request_debouncer.async_cancel,
+            self._async_cancel_retry,
         ]
         if trigger := self.entry.options.get(OPT_TRIGGER_ENTITY):
             unsubscribers.append(async_track_state_change_event(self.hass, [trigger], self._async_trigger_changed))
@@ -177,7 +183,12 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
 
     async def _async_poll_lock(self, _service_info: bluetooth.BluetoothServiceInfoBleak) -> NukiData:
         """Read the state and the newest log entries (read only)."""
-        await self.async_run(self._read_state_and_log)
+        try:
+            await self.async_run(self._read_state_and_log)
+        except Exception:
+            self._async_schedule_retry()
+            raise
+        self._async_poll_worked()
         return self.data
 
     async def _async_timer_poll(self, _now: datetime) -> None:
@@ -202,14 +213,56 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
             if self.last_poll_successful:
                 _LOGGER.warning("Could not read the lock: %s", err)
                 self.last_poll_successful = False
+            self._async_schedule_retry()
             return
         if not self.last_poll_successful:
             _LOGGER.info("Reading the lock works again")
             self.last_poll_successful = True
+        self._async_poll_worked()
+
+    # -------------------------------------------------------------- retries
+
+    @callback
+    def _async_schedule_retry(self) -> None:
+        """After a failed read, try again soon instead of waiting for the timer.
+
+        Without this, a read that fails at startup leaves the entities
+        unavailable until the lock's advertisement changes or the poll
+        interval (one hour by default) is over.
+        """
+        if self._cancel_retry is not None:
+            return
+        delay = RETRY_DELAYS[min(self._retry_attempt, len(RETRY_DELAYS) - 1)]
+        self._retry_attempt += 1
+        _LOGGER.debug("Reading the lock again in %s s", delay)
+        self._cancel_retry = async_call_later(self.hass, delay, self._async_retry)
+
+    async def _async_retry(self, _now: datetime) -> None:
+        self._cancel_retry = None
+        await self._request_debouncer.async_call()
+
+    @callback
+    def _async_poll_worked(self) -> None:
+        self._retry_attempt = 0
+        self._async_cancel_retry()
+
+    @callback
+    def _async_cancel_retry(self) -> None:
+        if self._cancel_retry is not None:
+            self._cancel_retry()
+            self._cancel_retry = None
+
+    @callback
+    def _async_refresh_if_stale(self) -> None:
+        """The lock answered an action: if the last read failed, read it now."""
+        if self.data.status is None or self._cancel_retry is not None:
+            self._async_cancel_retry()
+            self.hass.async_create_background_task(self._request_debouncer.async_call(), f"{DOMAIN} read after action")
 
     async def async_request_poll(self) -> None:
         """Poll now (used after a lock action and by the first setup)."""
         await self.async_run(self._read_state_and_log)
+        self._async_poll_worked()
         self.async_update_listeners()
 
     async def _read_state_and_log(self, device: NukiBleDevice, pin: int) -> None:
@@ -290,6 +343,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
     async def async_list_codes(self, refresh: bool = True) -> list[KeypadCode]:
         if refresh or not self.data.codes_read:
             await self.async_run(self._read_codes)
+            self._async_refresh_if_stale()
             self.async_update_listeners()
         return sorted(self.data.codes.values(), key=lambda c: c.code_id)
 
@@ -312,6 +366,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
                 self.data.codes.pop(code_id, None)
         else:
             self.data.codes[result.code_id] = result
+        self._async_refresh_if_stale()
         self.async_update_listeners()
         return result
 

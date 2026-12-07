@@ -20,6 +20,8 @@ MAX_POLL_INTERVAL: Final = 1440
 # Seconds between two connections triggered by advertisements, so that a
 # "state changed" flag that stays set cannot drain the lock battery.
 MIN_SECONDS_BETWEEN_POLLS: Final = 30
+# After a failed read: retry after 1, then 2, then every 5 minutes until one works.
+RETRY_DELAYS: Final = (60, 120, 300)  # seconds
 
 # Log entries read at each poll to find new keypad actions.
 LOG_ENTRIES_PER_POLL: Final = 10

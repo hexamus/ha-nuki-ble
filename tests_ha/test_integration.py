@@ -412,3 +412,63 @@ async def test_failed_connection_does_not_leave_a_stale_client(
         await coordinator.async_request_poll()
     await coordinator.async_request_poll()
     assert coordinator.data.status is not None
+
+
+# ---------------------------------------------------------------- retries
+
+
+async def test_failed_first_read_is_retried(
+    hass: HomeAssistant, config_entry: MockConfigEntry, fake_ble: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read that fails at startup is retried after 1, then 2 minutes, not after the poll interval."""
+    real = pyNukiBT.nuki.establish_connection
+    failures = [TimeoutError(), TimeoutError()]
+
+    async def flaky(*args, **kwargs):
+        if failures:
+            raise failures.pop()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(pyNukiBT.nuki, "establish_connection", flaky)
+    inject(hass, service_info())
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    state_entity = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_lock_state")
+    assert hass.states.get(state_entity).state == "unavailable"
+    assert len(failures) == 1
+
+    now = dt_util.utcnow()
+    async_fire_time_changed(hass, now + timedelta(seconds=61))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert failures == []  # second attempt, failed too
+    assert hass.states.get(state_entity).state == "unavailable"
+
+    async_fire_time_changed(hass, now + timedelta(seconds=61 + 121))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(state_entity).state == "locked"
+
+    # Once a read works, no more retries.
+    connections = len(fake_ble)
+    async_fire_time_changed(hass, now + timedelta(minutes=20))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) == connections
+
+
+async def test_code_action_reads_the_state_when_it_is_stale(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, fake_ble: list
+) -> None:
+    """The lock answered a keypad action although the last read failed: read the state right away."""
+    coordinator = loaded_entry.runtime_data
+    coordinator.data.status = None
+    await hass.services.async_call(DOMAIN, "list_keypad_codes", {}, blocking=True, return_response=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert coordinator.data.status is not None
+
+
+async def test_code_action_does_not_read_again_when_fresh(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, fake_ble: list
+) -> None:
+    connections = len(fake_ble)
+    await hass.services.async_call(DOMAIN, "list_keypad_codes", {}, blocking=True, return_response=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) == connections + 1
