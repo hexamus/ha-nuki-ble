@@ -6,6 +6,8 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-07
+
 ### Added
 
 - Keypad code guide, in English and French (`docs/keypad-codes.md`).
@@ -57,6 +59,7 @@ First public release.
   could run at the same time.
 - Door sensor entities are unavailable when no door sensor is paired.
 
-[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/hexamus/ha-nuki-ble/releases/tag/v0.2.0
