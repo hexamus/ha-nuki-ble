@@ -56,7 +56,7 @@ def fake_ble(monkeypatch: pytest.MonkeyPatch, lock: FakeUltraLock) -> list[FakeC
 
 
 def service_info(
-    *, pairing: bool = False, state_changed: bool = False, address: str = ADDRESS
+    *, pairing: bool = False, state_changed: bool = False, address: str = ADDRESS, rssi: int = -60
 ) -> BluetoothServiceInfoBleak:
     beacon = bytes([0x02, 0x15]) + KEYTURNER_UUID + b"\x00\x01\x00\x02" + bytes([0xC4 | int(state_changed)])
     manufacturer_data = {76: beacon}
@@ -67,13 +67,13 @@ def service_info(
         service_data=service_data,
         service_uuids=[],
         tx_power=None,
-        rssi=-60,
+        rssi=rssi,
         platform_data=(),
     )
     return BluetoothServiceInfoBleak(
         name=NAME,
         address=address,
-        rssi=-60,
+        rssi=rssi,
         manufacturer_data=manufacturer_data,
         service_data=service_data,
         service_uuids=[],

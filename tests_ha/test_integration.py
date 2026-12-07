@@ -119,6 +119,30 @@ async def test_setup_reads_state(hass: HomeAssistant, loaded_entry: MockConfigEn
     assert lock.lock_actions == []
 
 
+async def test_signal_sensor(hass: HomeAssistant, loaded_entry: MockConfigEntry, fake_ble: list) -> None:
+    """Disabled by default; once enabled it follows the advertisements without connecting."""
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_rssi")
+    assert registry.async_get(entity_id).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+
+    registry.async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(loaded_entry.entry_id)
+    inject(hass, service_info(rssi=-61))  # first read after the reload
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(entity_id).state == "-61"
+    # Let the reads started by the reload finish (poll cool-down).
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(entity_id).attributes["unit_of_measurement"] == "dBm"
+
+    connections = len(fake_ble)
+    inject(hass, service_info(rssi=-78))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(entity_id).state == "-78"
+    assert len(fake_ble) == connections
+
+
 async def test_lock_entity_disabled_by_default(hass: HomeAssistant, loaded_entry: MockConfigEntry) -> None:
     entry = er.async_get(hass).async_get(er.async_get(hass).async_get_entity_id("lock", DOMAIN, f"{ADDRESS}_lock"))
     assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
