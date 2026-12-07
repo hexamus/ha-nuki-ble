@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nuki-ble-lib"
-version = "0.2.1"
+version = "0.2.2"
 description = "Unofficial library and CLI to pair with and read Nuki smart locks over Bluetooth LE (incl. 5th generation / Ultra). Not affiliated with Nuki."
 readme = "README.md"
 license = "MIT"
