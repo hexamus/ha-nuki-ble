@@ -10,6 +10,8 @@ All notable changes to this project. The format follows
 
 - Keypad code guide, in English and French (`docs/keypad-codes.md`).
 - Issue form for hardware test reports.
+- Signal strength sensor (RSSI, disabled by default), read from Home Assistant's
+  Bluetooth data without connecting to the lock.
 
 ## [0.2.1] - 2026-12-06
 

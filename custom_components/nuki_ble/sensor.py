@@ -1,24 +1,29 @@
-"""Sensors: lock state, door sensor, battery, last action and its author."""
+"""Sensors: lock state, door sensor, battery, last action and its author, signal."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 
+from homeassistant.components import bluetooth
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import NukiBleConfigEntry, NukiData
+from .coordinator import NukiBleConfigEntry, NukiBleCoordinator, NukiData
 from .entity import NukiBleEntity
 
 PARALLEL_UPDATES = 0
+# Only the signal sensor polls, and only Home Assistant's own Bluetooth data:
+# it never connects to the lock.
+SCAN_INTERVAL = timedelta(seconds=60)
 
 LOCK_STATES = [
     "uncalibrated",
@@ -109,7 +114,9 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: NukiBleConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(NukiSensor(coordinator, description) for description in SENSORS)
+    async_add_entities(
+        [*(NukiSensor(coordinator, description) for description in SENSORS), NukiRssiSensor(coordinator)]
+    )
 
 
 class NukiSensor(NukiBleEntity, SensorEntity):
@@ -129,3 +136,48 @@ class NukiSensor(NukiBleEntity, SensorEntity):
         if options is not None and value not in options:
             return None
         return value
+
+
+RSSI_DESCRIPTION = SensorEntityDescription(
+    key="rssi",
+    device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+    native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    state_class=SensorStateClass.MEASUREMENT,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    entity_registry_enabled_default=False,
+)
+
+
+class NukiRssiSensor(NukiBleEntity, SensorEntity):
+    """Signal strength of the lock's last advertisement, as Home Assistant heard it.
+
+    Home Assistant only passes on advertisements whose content changed, so the
+    value is also refreshed every minute from its Bluetooth history. This reads
+    no data from the lock and opens no connection.
+    """
+
+    @property
+    def should_poll(self) -> bool:
+        # Coordinator entities do not poll; this one reads HA's Bluetooth data.
+        return True
+
+    def __init__(self, coordinator: NukiBleCoordinator) -> None:
+        super().__init__(coordinator, RSSI_DESCRIPTION)
+        self._attr_native_value = self._last_rssi()
+
+    def _last_rssi(self) -> int | None:
+        info = bluetooth.async_last_service_info(self.coordinator.hass, self.coordinator.address, connectable=True)
+        return info.rssi if info else None
+
+    @property
+    def available(self) -> bool:
+        # Unlike the other sensors, this one does not need a successful read.
+        return self.coordinator.available and self._attr_native_value is not None
+
+    async def async_update(self) -> None:
+        self._attr_native_value = self._last_rssi()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._attr_native_value = self._last_rssi()
+        super()._handle_coordinator_update()

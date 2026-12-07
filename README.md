@@ -90,6 +90,7 @@ after each action.
 | Battery, Charging | Critical battery and charging state of the lock |
 | Keypad battery, Door sensor battery | Critical battery of the accessories |
 | Last action, Last action trigger, Last action by | From the lock's activity log |
+| Signal strength | **Disabled by default.** Strength (dBm) of the lock's advertisements as Home Assistant hears them, refreshed every minute without connecting. Useful to place the adapter or proxy: around -80 dBm or weaker, connections often fail |
 | Lock | **Disabled by default.** Lock, unlock and open over Bluetooth |
 
 ## Actions

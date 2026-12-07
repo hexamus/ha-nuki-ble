@@ -94,6 +94,7 @@ après chaque action.
 | Batterie, En charge | Batterie critique et charge de la serrure |
 | Batterie du clavier, Batterie du capteur de porte | Batterie critique des accessoires |
 | Dernière action, Déclencheur de la dernière action, Dernière action par | D'après le journal de la serrure |
+| Force du signal | **Désactivée par défaut.** Force (dBm) des annonces de la serrure telles que Home Assistant les reçoit, mise à jour chaque minute sans connexion. Utile pour placer l'adaptateur ou le proxy : vers -80 dBm ou moins, les connexions échouent souvent |
 | Serrure | **Désactivée par défaut.** Verrouiller, déverrouiller et ouvrir en Bluetooth |
 
 ## Actions
