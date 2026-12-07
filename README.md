@@ -78,7 +78,8 @@ entry.
   action, its author and keypad events show up quickly.
 
 The lock is also read when its Bluetooth advertisement reports a change, and
-after each action.
+after each action. After a failed read, it is read again after 1, then 2,
+then every 5 minutes until a read works.
 
 ## Entities
 

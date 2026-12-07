@@ -82,7 +82,8 @@ l'entrée de configuration.
   la dernière action, son auteur et les événements du clavier arrivent vite.
 
 La serrure est aussi lue quand son annonce Bluetooth signale un changement, et
-après chaque action.
+après chaque action. Après une lecture échouée, elle est relue après 1, puis
+2, puis toutes les 5 minutes jusqu'à ce qu'une lecture réussisse.
 
 ## Entités
 
