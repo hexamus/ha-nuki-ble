@@ -42,7 +42,10 @@ through Matter.
 
 Requirements: Home Assistant 2025.10 or later, and a Bluetooth adapter or an
 [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
-with active connections within reach of the lock.
+with active connections within reach of the lock. Listen-only receivers (for
+instance the Bluetooth proxy of Shelly devices) keep the entities available and
+catch the lock's state change signal, but cannot connect: reads and actions
+always go through an adapter or a proxy that can connect.
 
 Tested another lock, keypad or Bluetooth adapter? Please share the result in a
 [hardware test report](https://github.com/hexamus/ha-nuki-ble/issues/new?template=hardware_report.yml).
@@ -91,7 +94,8 @@ then every 5 minutes until a read works.
 | Battery, Charging | Critical battery and charging state of the lock |
 | Keypad battery, Door sensor battery | Critical battery of the accessories |
 | Last action, Last action trigger, Last action by | From the lock's activity log |
-| Signal strength | **Disabled by default.** Strength (dBm) of the lock's advertisements as Home Assistant hears them, refreshed every minute without connecting. Useful to place the adapter or proxy: around -80 dBm or weaker, connections often fail |
+| Last read | When the lock was last read. The entities show the state of that read, also after a restart, until the next one works |
+| Signal strength | **Disabled by default.** Strength (dBm) of the lock's advertisements as Home Assistant hears them (best receiver, listen-only ones included), refreshed every minute without connecting. The *Signal (receivers that can connect)* attribute is the one that matters for connections: around -80 dBm or weaker, they often fail |
 | Lock | **Disabled by default.** Lock, unlock and open over Bluetooth |
 
 ## Actions
@@ -179,7 +183,9 @@ A wrong code does not change the lock state, so it shows up at the next read
   is not enough).
 - **Weak signal.** Around -80 dBm, advertisements are received but connections
   often fail. Move the adapter closer or add an ESPHome Bluetooth proxy near
-  the door.
+  the door. Check the *Signal (receivers that can connect)* attribute of the
+  signal strength sensor: a Shelly or another listen-only proxy can show a good
+  signal while the receivers that can connect barely hear the lock.
 - **Home Assistant asks to re-authenticate the lock.** The security PIN was
   changed in the Nuki app; enter the new one in the re-authentication form.
 - A warning about the `construct` version comes from pyNukiBT and is harmless.
