@@ -281,3 +281,11 @@ class LockStatus:
             "last_lock_action_completion_status": self.last_lock_action_completion_status,
             "current_time": self.current_time.isoformat() if self.current_time else None,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> LockStatus:
+        """Rebuild a status saved with :meth:`as_dict`."""
+        values = {name: data[name] for name in cls.__dataclass_fields__}
+        if values["current_time"]:
+            values["current_time"] = datetime.fromisoformat(values["current_time"])
+        return cls(**values)

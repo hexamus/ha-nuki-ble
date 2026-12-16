@@ -92,6 +92,17 @@
       },
       "last_action_author": {
         "name": "Last action by"
+      },
+      "last_read": {
+        "name": "Last read"
+      },
+      "rssi": {
+        "name": "Signal strength",
+        "state_attributes": {
+          "connectable_rssi": {
+            "name": "Signal (receivers that can connect)"
+          }
+        }
       }
     },
     "binary_sensor": {

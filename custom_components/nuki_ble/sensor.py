@@ -1,10 +1,10 @@
-"""Sensors: lock state, door sensor, battery, last action and its author, signal."""
+"""Sensors: lock state, door sensor, battery, last action and its author, last read, signal."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from homeassistant.components import bluetooth
 from homeassistant.components.sensor import (
@@ -66,7 +66,7 @@ def _door_state(data: NukiData) -> str | None:
 
 @dataclass(frozen=True, kw_only=True)
 class NukiSensorDescription(SensorEntityDescription):
-    value_fn: Callable[[NukiData], str | int | None]
+    value_fn: Callable[[NukiData], str | int | datetime | None]
 
 
 SENSORS: tuple[NukiSensorDescription, ...] = (
@@ -107,6 +107,13 @@ SENSORS: tuple[NukiSensorDescription, ...] = (
         translation_key="last_action_author",
         value_fn=lambda d: d.last_author,
     ),
+    NukiSensorDescription(
+        key="last_read",
+        translation_key="last_read",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.last_read,
+    ),
 )
 
 
@@ -130,7 +137,7 @@ class NukiSensor(NukiBleEntity, SensorEntity):
         return super().available
 
     @property
-    def native_value(self) -> str | int | None:
+    def native_value(self) -> str | int | datetime | None:
         value = self.entity_description.value_fn(self.coordinator.data)
         options = self.entity_description.options
         if options is not None and value not in options:
@@ -140,6 +147,7 @@ class NukiSensor(NukiBleEntity, SensorEntity):
 
 RSSI_DESCRIPTION = SensorEntityDescription(
     key="rssi",
+    translation_key="rssi",
     device_class=SensorDeviceClass.SIGNAL_STRENGTH,
     native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     state_class=SensorStateClass.MEASUREMENT,
@@ -150,6 +158,10 @@ RSSI_DESCRIPTION = SensorEntityDescription(
 
 class NukiRssiSensor(NukiBleEntity, SensorEntity):
     """Signal strength of the lock's last advertisement, as Home Assistant heard it.
+
+    The value is the best receiver's, listen-only proxies included. The
+    ``connectable_rssi`` attribute is the best receiver that can connect: that
+    is the one the reads and actions go through.
 
     Home Assistant only passes on advertisements whose content changed, so the
     value is also refreshed every minute from its Bluetooth history. This reads
@@ -163,11 +175,17 @@ class NukiRssiSensor(NukiBleEntity, SensorEntity):
 
     def __init__(self, coordinator: NukiBleCoordinator) -> None:
         super().__init__(coordinator, RSSI_DESCRIPTION)
-        self._attr_native_value = self._last_rssi()
+        self._read_rssi()
 
-    def _last_rssi(self) -> int | None:
-        info = bluetooth.async_last_service_info(self.coordinator.hass, self.coordinator.address, connectable=True)
+    def _rssi(self, connectable: bool) -> int | None:
+        info = bluetooth.async_last_service_info(
+            self.coordinator.hass, self.coordinator.address, connectable=connectable
+        )
         return info.rssi if info else None
+
+    def _read_rssi(self) -> None:
+        self._attr_native_value = self._rssi(connectable=False)
+        self._attr_extra_state_attributes = {"connectable_rssi": self._rssi(connectable=True)}
 
     @property
     def available(self) -> bool:
@@ -175,9 +193,9 @@ class NukiRssiSensor(NukiBleEntity, SensorEntity):
         return self.coordinator.available and self._attr_native_value is not None
 
     async def async_update(self) -> None:
-        self._attr_native_value = self._last_rssi()
+        self._read_rssi()
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        self._attr_native_value = self._last_rssi()
+        self._read_rssi()
         super()._handle_coordinator_update()

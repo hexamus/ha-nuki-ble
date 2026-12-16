@@ -31,7 +31,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: NukiBleConfigEntry) -> bool:
     """Set up a paired lock."""
     coordinator = NukiBleCoordinator(hass, entry)
-    if not bluetooth.async_ble_device_from_address(hass, coordinator.address, connectable=True):
+    # Any Bluetooth receiver will do here, a listen-only proxy included: the
+    # connections themselves go through a receiver that can connect.
+    if not bluetooth.async_ble_device_from_address(hass, coordinator.address, connectable=False):
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN,
             translation_key="not_reachable",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from unittest.mock import patch
@@ -30,6 +31,7 @@ from custom_components.nuki_ble.const import (
     EVENT_KEYPAD_ACTION,
     OPT_TRIGGER_ENTITY,
 )
+from custom_components.nuki_ble.coordinator import SAVE_DELAY
 from tests.fake_lock import FakeUltraLock, keypad_code
 
 from .conftest import ADDRESS, PIN, inject, service_info
@@ -472,3 +474,94 @@ async def test_code_action_does_not_read_again_when_fresh(
     await hass.services.async_call(DOMAIN, "list_keypad_codes", {}, blocking=True, return_response=True)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(fake_ble) == connections + 1
+
+
+# ------------------------------------------------- listen-only receivers, saved state
+
+LISTEN_ONLY = {"connectable": False, "source": "AA:BB:CC:DD:EE:99"}
+
+
+async def test_state_is_saved_without_secrets(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, hass_storage: dict
+) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=SAVE_DELAY + 1))
+    await hass.async_block_till_done()
+    saved = hass_storage[f"{DOMAIN}.{loaded_entry.entry_id}"]["data"]
+    assert saved["status"]["lock_state"] == "LOCKED"
+    assert saved["last_read"]
+    assert set(saved) == {"last_log_index", "status", "last_read", "last_author"}
+    assert PIN not in json.dumps(saved)
+
+
+async def test_listen_only_receiver_keeps_the_saved_state(
+    hass: HomeAssistant, config_entry: MockConfigEntry, fake_ble: list, hass_storage: dict
+) -> None:
+    """Only a listen-only proxy hears the lock: no connection, last state shown."""
+    hass_storage[f"{DOMAIN}.{config_entry.entry_id}"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.{config_entry.entry_id}",
+        "data": {
+            "last_log_index": 3,
+            "status": SAVED_STATUS,
+            "last_read": "2026-12-16T20:00:00+00:00",
+            "last_author": "Family",
+        },
+    }
+    paired = len(fake_ble)  # the pairing done by the fixture
+    inject(hass, service_info(rssi=-58, **LISTEN_ONLY))
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert len(fake_ble) == paired  # nothing can connect
+
+    assert hass.states.get("sensor.front_door_lock_state").state == "locked"
+    assert hass.states.get("sensor.front_door_battery").state == "80"
+    assert hass.states.get("sensor.front_door_last_action_by").state == "Family"
+    assert hass.states.get("sensor.front_door_last_read").state == "2026-12-16T20:00:00+00:00"
+
+    registry = er.async_get(hass)
+    rssi_id = registry.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_rssi")
+    registry.async_update_entity(rssi_id, disabled_by=None)
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    rssi = hass.states.get(rssi_id)
+    assert rssi.state == "-58"
+    assert rssi.attributes["connectable_rssi"] is None
+
+    # A receiver that can connect hears it too: the retry reads the lock.
+    inject(hass, service_info(rssi=-75))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(fake_ble) > paired
+    assert hass.states.get("sensor.front_door_last_read").state != "2026-12-16T20:00:00+00:00"
+
+
+async def test_broken_saved_state_is_ignored(
+    hass: HomeAssistant, config_entry: MockConfigEntry, hass_storage: dict
+) -> None:
+    hass_storage[f"{DOMAIN}.{config_entry.entry_id}"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.{config_entry.entry_id}",
+        "data": {"status": {"lock_state": "LOCKED", "unknown": 1}, "last_read": "not a date"},
+    }
+    inject(hass, service_info(**LISTEN_ONLY))
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get("sensor.front_door_lock_state").state == "unavailable"
+
+
+SAVED_STATUS = {
+    "nuki_state": "DOOR_MODE",
+    "lock_state": "LOCKED",
+    "trigger": "MANUAL",
+    "door_sensor_state": None,
+    "battery_percentage": 80,
+    "battery_critical": False,
+    "battery_charging": False,
+    "keypad_battery_critical": False,
+    "door_sensor_battery_critical": None,
+    "last_lock_action": "LOCK",
+    "last_lock_action_trigger": "MANUAL",
+    "last_lock_action_completion_status": "SUCCESS",
+    "current_time": "2026-12-16T20:00:00+00:00",
+}

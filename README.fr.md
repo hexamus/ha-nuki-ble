@@ -43,7 +43,11 @@ serrure que vous avez peut-être déjà dans Home Assistant via Matter.
 
 Prérequis : Home Assistant 2025.10 ou plus récent, et un adaptateur Bluetooth
 ou un [proxy Bluetooth ESPHome](https://esphome.io/components/bluetooth_proxy.html)
-avec connexions actives, à portée de la serrure.
+avec connexions actives, à portée de la serrure. Les récepteurs qui ne font
+qu'écouter (par exemple le proxy Bluetooth des Shelly) gardent les entités
+disponibles et captent le signal de changement d'état de la serrure, mais ne
+peuvent pas s'y connecter : les lectures et les actions passent toujours par
+un adaptateur ou un proxy qui sait se connecter.
 
 Vous avez testé une autre serrure, un autre clavier ou un autre adaptateur
 Bluetooth ? Partagez le résultat dans un
@@ -95,7 +99,8 @@ après chaque action. Après une lecture échouée, elle est relue après 1, pui
 | Batterie, En charge | Batterie critique et charge de la serrure |
 | Batterie du clavier, Batterie du capteur de porte | Batterie critique des accessoires |
 | Dernière action, Déclencheur de la dernière action, Dernière action par | D'après le journal de la serrure |
-| Force du signal | **Désactivée par défaut.** Force (dBm) des annonces de la serrure telles que Home Assistant les reçoit, mise à jour chaque minute sans connexion. Utile pour placer l'adaptateur ou le proxy : vers -80 dBm ou moins, les connexions échouent souvent |
+| Dernière lecture | Date de la dernière lecture de la serrure. Les entités affichent l'état de cette lecture, y compris après un redémarrage, jusqu'à la suivante |
+| Force du signal | **Désactivée par défaut.** Force (dBm) des annonces de la serrure telles que Home Assistant les reçoit (meilleur récepteur, y compris ceux qui ne font qu'écouter), mise à jour chaque minute sans connexion. L'attribut *Signal (récepteurs pouvant se connecter)* est celui qui compte pour les connexions : vers -80 dBm ou moins, elles échouent souvent |
 | Serrure | **Désactivée par défaut.** Verrouiller, déverrouiller et ouvrir en Bluetooth |
 
 ## Actions
@@ -184,7 +189,10 @@ suivante (au plus tard après l'intervalle de lecture).
   machine virtuelle, redémarrer Home Assistant ne suffit pas).
 - **Signal faible.** Vers −80 dBm, les annonces arrivent mais les connexions
   échouent souvent. Rapprochez l'adaptateur ou ajoutez un proxy Bluetooth
-  ESPHome près de la porte.
+  ESPHome près de la porte. Regardez l'attribut *Signal (récepteurs pouvant se
+  connecter)* du capteur de force du signal : un Shelly ou un autre proxy qui
+  ne fait qu'écouter peut afficher un bon signal alors que les récepteurs
+  capables de se connecter entendent à peine la serrure.
 - **Home Assistant demande de réauthentifier la serrure.** Le code PIN de
   sécurité a été changé dans l'app Nuki ; saisissez le nouveau dans le
   formulaire de réauthentification.
