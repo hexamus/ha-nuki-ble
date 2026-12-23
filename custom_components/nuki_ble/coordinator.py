@@ -14,6 +14,11 @@ disconnects:
 - after a failed read: again after 1, then 2, then every 5 minutes until a
   read works, and right away when a keypad code action reaches the lock.
 
+Advertisements are taken from every Bluetooth receiver, listen-only proxies
+included, so the entities stay available while any of them hears the lock.
+Connections only go through receivers that can connect. The last state read
+is saved, and shown again after a restart until the next read.
+
 Every exchange with the lock goes through :meth:`NukiBleCoordinator.async_run`,
 which serializes them, uses a fresh connection each time and always
 disconnects at the end.
@@ -59,6 +64,7 @@ from .nuki_ble_lib.keypad import UnmanagedCodeError, is_managed_name
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
+SAVE_DELAY = 5  # seconds
 DISCONNECT_TIMEOUT = 15
 SEND_RETRY = 3
 APPLE_MANUFACTURER_ID = 76
@@ -77,7 +83,10 @@ class NukiData:
     codes_read: bool = False
     last_log: LogEntry | None = None
     last_author: str | None = None
+    # Last read done by this run of Home Assistant (None: none yet).
     last_poll: datetime | None = None
+    # Last read that worked, kept across restarts.
+    last_read: datetime | None = None
 
 
 def state_changed_flag(manufacturer_data: dict[int, bytes]) -> bool:
@@ -115,7 +124,10 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
                 immediate=True,
                 background=True,
             ),
-            connectable=True,
+            # Listen to every receiver, so the lock stays available while a
+            # listen-only proxy hears it; _new_device picks a receiver that
+            # can connect.
+            connectable=False,
         )
         self.data = NukiData()
         self._request_debouncer: Debouncer = Debouncer(
@@ -166,8 +178,34 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         return validate_security_pin(self.entry.data[CONF_SECURITY_PIN], ultra=ultra)
 
     async def async_load(self) -> None:
+        """Restore what the last read saved: the log position and the state."""
         stored = await self._store.async_load() or {}
         self._last_log_index = stored.get("last_log_index")
+        try:
+            if status := stored.get("status"):
+                self.data.status = LockStatus.from_dict(status)
+            if last_read := stored.get("last_read"):
+                self.data.last_read = dt_util.parse_datetime(last_read)
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("Ignoring the saved state: %r", err)
+            self.data.status = None
+            self.data.last_read = None
+        self.data.last_author = stored.get("last_author")
+
+    @callback
+    def _async_save(self) -> None:
+        """Save the log position and the last state read (no secret in it)."""
+
+        def _data() -> dict[str, Any]:
+            data = self.data
+            return {
+                "last_log_index": self._last_log_index,
+                "status": data.status.as_dict() if data.status else None,
+                "last_read": data.last_read.isoformat() if data.last_read else None,
+                "last_author": data.last_author,
+            }
+
+        self._store.async_delay_save(_data, SAVE_DELAY)
 
     # ---------------------------------------------------------------- polls
 
@@ -177,9 +215,10 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         flag = state_changed_flag(service_info.manufacturer_data)
         rising = flag and self._last_flag is False
         self._last_flag = flag
-        # Never read yet (setup could not reach the lock), or the lock flags
-        # a new state. The timer handles the regular reads.
-        return self.data.last_poll is None or rising
+        # The lock flags a new state, or nothing was read since Home Assistant
+        # started. The timer handles the regular reads.
+        # After a failed read, the retry timer decides when to try again.
+        return rising or (self.data.last_poll is None and self._cancel_retry is None)
 
     async def _async_poll_lock(self, _service_info: bluetooth.BluetoothServiceInfoBleak) -> NukiData:
         """Read the state and the newest log entries (read only)."""
@@ -245,6 +284,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
     def _async_poll_worked(self) -> None:
         self._retry_attempt = 0
         self._async_cancel_retry()
+        self._async_save()
 
     @callback
     def _async_cancel_retry(self) -> None:
@@ -269,7 +309,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         status = await device.read_status()
         self.data.status = status
         self.data.config = dict(device.config or {})
-        self.data.last_poll = dt_util.utcnow()
+        self.data.last_poll = self.data.last_read = dt_util.utcnow()
         try:
             entries = await device.request_log(pin, count=LOG_ENTRIES_PER_POLL)
         except NukiErrorException as err:
@@ -305,9 +345,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         if actions:
             self.data.last_log = actions[-1]
             self.data.last_author = self._author(actions[-1])
-        if newest.index != previous:
-            self._last_log_index = newest.index
-            await self._store.async_save({"last_log_index": newest.index})
+        self._last_log_index = newest.index
 
     def _author(self, entry: LogEntry) -> str:
         if entry.type == "KEYPAD_ACTION":

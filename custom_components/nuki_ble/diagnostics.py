@@ -54,6 +54,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: NukiBle
         "available": coordinator.available,
         "last_poll_successful": coordinator.last_poll_successful,
         "last_poll": data.last_poll.isoformat() if data.last_poll else None,
+        "last_read": data.last_read.isoformat() if data.last_read else None,
         "status": data.status.as_dict() if data.status else None,
         "config": async_redact_data(_plain(data.config), TO_REDACT),
         "keypad_codes": codes,

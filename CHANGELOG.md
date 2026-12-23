@@ -6,6 +6,24 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-16
+
+### Added
+
+- "Last read" sensor: when the lock was last read.
+- The signal strength sensor shows the best receiver, listen-only proxies
+  included, and the best receiver that can connect in its
+  `connectable_rssi` attribute.
+
+### Changed
+
+- Advertisements are taken from every Bluetooth receiver, listen-only proxies
+  (such as Shelly devices) included: the entities stay available while any of
+  them hears the lock, and the state change signal is caught by all of them.
+  Connections still go through an adapter or a proxy that can connect.
+- The last state read is saved and shown again after a restart, until the
+  next read works, instead of every entity being unavailable.
+
 ## [0.2.3] - 2026-12-07
 
 ### Fixed
@@ -69,7 +87,8 @@ First public release.
   could run at the same time.
 - Door sensor entities are unavailable when no door sensor is paired.
 
-[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/hexamus/ha-nuki-ble/compare/V0.2.2...v0.2.3
 [0.2.2]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.1...V0.2.2
 [0.2.1]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.0...v0.2.1
