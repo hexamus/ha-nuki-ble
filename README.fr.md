@@ -123,6 +123,10 @@ Règles des codes (vérifiées avant tout envoi) : 6 chiffres de 1 à 9 (pas de
 0), ne commençant pas par « 12 ». Les dates sans fuseau horaire sont dans le
 fuseau de Home Assistant ; la plage horaire quotidienne est à l'heure locale
 de la serrure. Chaque modification est relue sur la serrure pour la confirmer.
+Quand la connexion Bluetooth échoue, une action sur les codes se reconnecte
+après 5, 15 et 30 secondes avant d'abandonner ; la modification elle-même
+n'est jamais envoyée deux fois. Verrouiller, déverrouiller et ouvrir ne font
+qu'un essai.
 
 Exemple : un code pour une livraison, valable une journée.
 

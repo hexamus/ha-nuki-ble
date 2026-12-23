@@ -14,6 +14,10 @@ disconnects:
 - after a failed read: again after 1, then 2, then every 5 minutes until a
   read works, and right away when a keypad code action reaches the lock.
 
+A keypad code action whose connection fails connects again after 5, 15 and
+30 seconds (see CONNECT_RETRY_DELAYS); the action itself is never run twice.
+Lock actions and reads make a single connection attempt.
+
 Advertisements are taken from every Bluetooth receiver, listen-only proxies
 included, so the entities stay available while any of them hears the lock.
 Connections only go through receivers that can connect. The last state read
@@ -28,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -48,6 +53,8 @@ from pyNukiBT import NukiErrorException
 from .const import (
     CONF_CREDENTIALS,
     CONF_SECURITY_PIN,
+    CONNECT_RETRY_DELAYS,
+    CONNECT_RETRY_MAX_TIME,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
     EVENT_KEYPAD_ACTION,
@@ -71,6 +78,17 @@ APPLE_MANUFACTURER_ID = 76
 IBEACON_TYPE = 0x02
 
 type NukiBleConfigEntry = ConfigEntry[NukiBleCoordinator]
+
+
+class NotReachableError(HomeAssistantError):
+    """No Bluetooth receiver that can connect hears the lock right now."""
+
+    def __init__(self) -> None:
+        super().__init__(translation_domain=DOMAIN, translation_key="not_reachable")
+
+
+# Errors of the connection phase that are worth a new attempt.
+CONNECT_ERRORS = (BleakError, TimeoutError, NotReachableError)
 
 
 @dataclass
@@ -110,6 +128,9 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         self._last_log_index: int | None = None
         self._retry_attempt = 0
         self._cancel_retry: CALLBACK_TYPE | None = None
+        # Replaced in tests, so that the connection retries take no real time.
+        self._sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+        self._monotonic: Callable[[], float] = time.monotonic
         super().__init__(
             hass,
             _LOGGER,
@@ -380,7 +401,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
 
     async def async_list_codes(self, refresh: bool = True) -> list[KeypadCode]:
         if refresh or not self.data.codes_read:
-            await self.async_run(self._read_codes)
+            await self.async_run(self._read_codes, connect_retries=True)
             self._async_refresh_if_stale()
             self.async_update_listeners()
         return sorted(self.data.codes.values(), key=lambda c: c.code_id)
@@ -398,7 +419,7 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         known = self.data.codes.get(code_id) if code_id is not None else None
         if known is not None and not is_managed_name(known.name):
             raise UnmanagedCodeError(f"Keypad code {code_id} was not created by this integration")
-        result = await self.async_run(action)
+        result = await self.async_run(action, connect_retries=True)
         if result is None:
             if code_id is not None:
                 self.data.codes.pop(code_id, None)
@@ -410,25 +431,58 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
 
     # ----------------------------------------------------------------- runner
 
-    async def async_run[T](self, action: Callable[[NukiBleDevice, int], Awaitable[T]]) -> T:
-        """Connect, run ``action(device, security_pin)``, always disconnect."""
-        async with self._lock:
-            device = await self._async_connect()
-            try:
-                return await action(device, self.security_pin)
-            except NukiErrorException as err:
-                if str(err.error_code) == "K_ERROR_BAD_PIN":
-                    self.entry.async_start_reauth(self.hass)
-                raise
-            finally:
-                await self._async_disconnect(device)
-                # Keep what the next connection does not need to read again.
-                self.data.config = dict(device.config or self.data.config)
+    async def async_run[T](
+        self, action: Callable[[NukiBleDevice, int], Awaitable[T]], *, connect_retries: bool = False
+    ) -> T:
+        """Connect, run ``action(device, security_pin)``, always disconnect.
+
+        With ``connect_retries``, a failed connection is tried again after
+        each of CONNECT_RETRY_DELAYS, until CONNECT_RETRY_MAX_TIME. Only the
+        connection is tried again: once the action has started, its error is
+        raised as it is, because running it again could, for instance, add
+        the same keypad code twice. The exchange lock is released while
+        waiting, so a lock action asked for meanwhile is not held up.
+        """
+        delays = CONNECT_RETRY_DELAYS if connect_retries else ()
+        started = self._monotonic()
+        attempt = 0
+        while True:
+            attempt += 1
+            async with self._lock:
+                try:
+                    device = await self._async_connect()
+                except CONNECT_ERRORS as err:
+                    delay = delays[attempt - 1] if attempt <= len(delays) else None
+                    if delay is None or self._monotonic() - started + delay > CONNECT_RETRY_MAX_TIME:
+                        raise
+                    _LOGGER.debug(
+                        "Connection attempt %s failed (%s), trying again in %s s",
+                        attempt,
+                        err.__class__.__name__,
+                        delay,
+                    )
+                else:
+                    return await self._async_run_connected(device, action)
+            await self._sleep(delay)
+
+    async def _async_run_connected[T](
+        self, device: NukiBleDevice, action: Callable[[NukiBleDevice, int], Awaitable[T]]
+    ) -> T:
+        try:
+            return await action(device, self.security_pin)
+        except NukiErrorException as err:
+            if str(err.error_code) == "K_ERROR_BAD_PIN":
+                self.entry.async_start_reauth(self.hass)
+            raise
+        finally:
+            await self._async_disconnect(device)
+            # Keep what the next connection does not need to read again.
+            self.data.config = dict(device.config or self.data.config)
 
     def _new_device(self) -> NukiBleDevice:
         ble_device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
         if ble_device is None:
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="not_reachable")
+            raise NotReachableError
         # A fresh object each time: after a dropped link, pyNukiBT can keep
         # believing it is connected and fail every write.
         device = self.credentials.device(ble_device=ble_device)
@@ -447,7 +501,8 @@ class NukiBleCoordinator(ActiveBluetoothDataUpdateCoordinator[NukiData]):
         device = self._new_device()
         try:
             await device.connect()
-        except (BleakError, TimeoutError):
+        except BaseException:
+            # Failed or cancelled: close what this attempt opened.
             await self._async_disconnect(device)
             raise
         self._device = device

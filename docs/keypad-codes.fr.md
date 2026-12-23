@@ -25,6 +25,12 @@ et des automatisations.
   résultat en relisant la liste des codes. Comptez quelques secondes.
   Fermez l'app Nuki sur les téléphones proches si la serrure ne répond pas :
   elle n'accepte qu'une connexion à la fois.
+- **Une connexion ratée est retentée** après 5, 15 et 30 secondes : avec un
+  signal faible, une action peut prendre une à trois minutes avant de
+  réussir ou d'abandonner. Seule la connexion est retentée : une fois la
+  modification reçue par la serrure, une erreur est signalée telle quelle et
+  la modification n'est jamais envoyée deux fois. Listez les codes avant de
+  réessayer à la main.
 - Si vous avez plusieurs serrures, choisissez-la dans le champ
   `config_entry_id` de chaque action. Avec une seule serrure, ce champ est
   inutile.
@@ -272,6 +278,7 @@ secondes à l'intervalle de lecture.
 | « Demande invalide : The name is limited to 20 bytes » | Raccourcissez le nom (le préfixe `HA-` compte). |
 | « Indiquez le début et la fin de la plage horaire quotidienne » | `window_from` et `window_until` vont ensemble. |
 | « Rien à modifier » | `update_keypad_code` sans aucun champ à changer. |
-| « La communication avec la serrure a échoué » | Serrure hors de portée ou occupée (app Nuki ouverte à proximité). Réessayez. |
+| « La communication avec la serrure a échoué » | Serrure hors de portée ou occupée (app Nuki ouverte à proximité), après plusieurs essais. Améliorez le signal ou réessayez plus tard. Si l'erreur est arrivée après la connexion, listez d'abord les codes : la modification a peut-être atteint la serrure. |
+| « La serrure n'est pas joignable en Bluetooth pour le moment » | Aucun adaptateur ni proxy capable de se connecter n'entend la serrure, après plusieurs essais. |
 | « La serrure n'a pas confirmé la modification » | La relecture ne montre pas le changement. Listez les codes pour voir l'état réel avant de réessayer. |
 | « Plusieurs serrures sont configurées : choisissez-en une » | Remplissez `config_entry_id`. |
