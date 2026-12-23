@@ -117,7 +117,9 @@ locks).
 Code rules (checked before anything is sent): 6 digits from 1 to 9 (no 0),
 not starting with "12". Dates without a timezone use Home Assistant's
 timezone; the daily window is the lock's local time. Every change is read
-back from the lock to confirm it.
+back from the lock to confirm it. When the Bluetooth connection fails, a code
+action connects again after 5, 15 and 30 seconds before giving up; the change
+itself is never sent twice. Lock, unlock and unlatch make a single attempt.
 
 Example: a code for a delivery, valid one day.
 

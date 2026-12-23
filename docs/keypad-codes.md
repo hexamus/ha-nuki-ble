@@ -23,6 +23,11 @@ with the integration, first by hand, then in scripts and automations.
   result by reading the code list back. Allow a few seconds. Close the Nuki
   app on nearby phones if the lock does not answer: it accepts one
   connection at a time.
+- **A failed connection is tried again** after 5, 15 and 30 seconds, so with
+  a weak signal an action can take one to three minutes before it succeeds
+  or gives up. Only the connection is tried again: once the lock has
+  received the change, an error is reported as it is, and the change is
+  never sent twice. List the codes before trying again by hand.
 - With several locks, pick one in the `config_entry_id` field of each
   action. With a single lock, leave it out.
 
@@ -267,6 +272,7 @@ the poll interval.
 | "Invalid request: The name is limited to 20 bytes" | Shorten the name (the `HA-` prefix counts). |
 | "Give both the start and the end of the daily time window" | `window_from` and `window_until` go together. |
 | "Nothing to change" | `update_keypad_code` without any field to change. |
-| "Communication with the lock failed" | Lock out of range or busy (Nuki app open nearby). Try again. |
+| "Communication with the lock failed" | Lock out of range or busy (Nuki app open nearby), already tried again several times. Improve the signal, or try again later. If the error came after the connection, list the codes first: the change may have reached the lock. |
+| "The lock is not reachable over Bluetooth right now" | No adapter or proxy that can connect hears the lock, already tried again several times. |
 | "The lock did not confirm the change" | The read-back does not show the change. List the codes to see the real state before trying again. |
 | "Several locks are set up: choose one" | Fill in `config_entry_id`. |

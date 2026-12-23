@@ -6,6 +6,19 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-23
+
+### Changed
+
+- Keypad code actions (list, add, update, enable, disable, delete) connect
+  again after 5, 15 and 30 seconds when the Bluetooth connection fails,
+  instead of failing at once. No new attempt starts after 2 minutes. Only the
+  connection is tried again: an error once the action has started is raised
+  as it is, so a change is never sent twice. The exchange lock is released
+  while waiting, so a lock action asked for meanwhile is not held up.
+- Lock actions and reads still make a single connection attempt.
+- A connection cancelled half-way is now disconnected too.
+
 ## [0.2.4] - 2026-12-16
 
 ### Added
@@ -87,7 +100,8 @@ First public release.
   could run at the same time.
 - Door sensor entities are unavailable when no door sensor is paired.
 
-[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/hexamus/ha-nuki-ble/compare/V0.2.2...v0.2.3
 [0.2.2]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.1...V0.2.2
