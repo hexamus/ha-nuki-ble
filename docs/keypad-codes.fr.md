@@ -17,10 +17,12 @@ et des automatisations.
   20 caractères (préfixe compris).
 - **Règles d'un code**, vérifiées avant l'envoi : 6 chiffres, de 1 à 9
   uniquement (pas de 0), ne commençant pas par « 12 ».
-- **Le code n'est montré qu'une fois**, dans la réponse de l'action qui le
-  crée ou le change. Il n'apparaît jamais dans les journaux, les attributs
-  ni les diagnostics : notez-le ou envoyez-le tout de suite (voir les
-  exemples plus bas).
+- **Réservé aux administrateurs.** Un script lancé par un utilisateur non
+  administrateur est refusé ; les automatisations fonctionnent toujours.
+- **Un code généré n'est montré qu'une fois**, dans la réponse de l'action
+  qui le crée : notez-le ou envoyez-le tout de suite (voir les exemples plus
+  bas). Un code que vous fournissez n'est pas renvoyé. Les codes
+  n'apparaissent jamais dans les journaux, les attributs ni les diagnostics.
 - **Chaque action se connecte à la serrure** en Bluetooth, puis vérifie le
   résultat en relisant la liste des codes. Comptez quelques secondes.
   Fermez l'app Nuki sur les téléphones proches si la serrure ne répond pas :
@@ -146,7 +148,7 @@ data:
   valid_until: "2026-12-31 23:59:00"
 ```
 
-Changer le code lui-même (la réponse renvoie alors le nouveau code) :
+Changer le code lui-même (la réponse ne le répète pas) :
 
 ```yaml
 action: nuki_ble.update_keypad_code
