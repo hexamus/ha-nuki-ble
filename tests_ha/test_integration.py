@@ -12,9 +12,9 @@ import pytest
 from bleak import BleakError
 from bleak.backends.device import BLEDevice
 from homeassistant.config_entries import SOURCE_BLUETOOTH, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
@@ -228,6 +228,65 @@ async def test_invalid_code_is_refused_without_echo(
         )
     assert "123456" not in str(err.value)
     assert lock.keypad_codes == []
+
+
+async def test_supplied_code_is_not_returned(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, lock: FakeUltraLock
+) -> None:
+    created = await hass.services.async_call(
+        DOMAIN, "add_keypad_code", {"name": "Cleaner", "code": "385729"}, blocking=True, return_response=True
+    )
+    assert "code" not in created
+    assert lock.keypad_codes[0]["code"] == 385729
+
+    updated = await hass.services.async_call(
+        DOMAIN,
+        "update_keypad_code",
+        {"code_id": created["code_id"], "code": "947318"},
+        blocking=True,
+        return_response=True,
+    )
+    assert "code" not in updated
+    assert lock.keypad_codes[0]["code"] == 947318
+
+
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [
+        ("add_keypad_code", {"name": "Guest"}),
+        ("update_keypad_code", {"code_id": 8192, "name": "Guest"}),
+        ("enable_keypad_code", {"code_id": 8192}),
+        ("disable_keypad_code", {"code_id": 8192}),
+        ("delete_keypad_code", {"code_id": 8192}),
+        ("list_keypad_codes", {}),
+    ],
+)
+async def test_keypad_actions_require_an_administrator(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+    lock: FakeUltraLock,
+    hass_admin_user,
+    hass_read_only_user,
+    service: str,
+    data: dict,
+) -> None:
+    lock.keypad_codes = [keypad_code(8192, 382915, "HA-Test")]
+    before = [dict(c) for c in lock.keypad_codes]
+    response = service == "list_keypad_codes"
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            service,
+            data,
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+            return_response=response,
+        )
+    assert lock.keypad_codes == before
+
+    await hass.services.async_call(
+        DOMAIN, service, data, blocking=True, context=Context(user_id=hass_admin_user.id), return_response=response
+    )
 
 
 # ------------------------------------------------------------- keypad event
