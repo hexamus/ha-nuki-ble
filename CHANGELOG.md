@@ -6,6 +6,22 @@ All notable changes to this project. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-28
+
+### Changed
+
+- The six keypad code actions now require an administrator. Automations still
+  work, but a script or dashboard button used by a user who is not an
+  administrator is refused.
+- `add_keypad_code` returns the code only when the integration generated it,
+  and `update_keypad_code` no longer returns it: a code supplied by the caller
+  is not sent back.
+
+### Fixed
+
+- Adding or changing a code with a code of your choice failed; only generated
+  codes worked.
+
 ## [0.2.5] - 2026-12-23
 
 ### Changed
@@ -100,7 +116,8 @@ First public release.
   could run at the same time.
 - Door sensor entities are unavailable when no door sensor is paired.
 
-[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/hexamus/ha-nuki-ble/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/hexamus/ha-nuki-ble/compare/V0.2.2...v0.2.3

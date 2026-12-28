@@ -2,7 +2,8 @@
 
 Only codes whose name starts with ``HA-`` can be changed or deleted; the
 prefix is added to the name of new codes when missing. Codes are never
-logged; the code of a new code is only returned in the action response.
+logged; a code is only returned in the action response when the integration
+generated it. All actions require an administrator.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 from pyNukiBT import NukiErrorException
 
@@ -59,7 +61,7 @@ _VALIDITY = {
     vol.Optional(ATTR_WINDOW_FROM): cv.time,
     vol.Optional(ATTR_WINDOW_UNTIL): cv.time,
 }
-_CODE = vol.All(cv.string, vol.Match(r"^\d{6}$"))
+_CODE = vol.All(cv.string, vol.Match(r"^\d{6}$"), vol.Coerce(int))
 
 ADD_SCHEMA = vol.Schema(
     {
@@ -182,8 +184,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
             coordinator.async_change_code(lambda device, pin: device.add_keypad_code(pin, name, code, **changes))
         )
         _LOGGER.info("Keypad code %s added (%s)", created.code_id if created else "?", name)
-        # The code is returned once, to the caller that asked for it.
-        return _code_response(created, include_code=True)
+        # Only a generated code is returned: the caller already knows its own.
+        return _code_response(created, include_code=code is None)
 
     async def update_code(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator(hass, call)
@@ -201,7 +203,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
         )
         _LOGGER.info("Keypad code %s updated", code_id)
-        return _code_response(updated, include_code=ATTR_CODE in call.data)
+        return _code_response(updated)
 
     def _set_enabled(enabled: bool):
         async def handler(call: ServiceCall) -> ServiceResponse:
@@ -232,9 +234,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
             "codes": [{**code.as_dict(include_code=False), "managed": is_managed_name(code.name)} for code in codes]
         }
 
-    hass.services.async_register(DOMAIN, SERVICE_ADD, add_code, ADD_SCHEMA, SupportsResponse.OPTIONAL)
-    hass.services.async_register(DOMAIN, SERVICE_UPDATE, update_code, UPDATE_SCHEMA, SupportsResponse.OPTIONAL)
-    hass.services.async_register(DOMAIN, SERVICE_ENABLE, _set_enabled(True), ID_SCHEMA, SupportsResponse.OPTIONAL)
-    hass.services.async_register(DOMAIN, SERVICE_DISABLE, _set_enabled(False), ID_SCHEMA, SupportsResponse.OPTIONAL)
-    hass.services.async_register(DOMAIN, SERVICE_DELETE, delete_code, ID_SCHEMA)
-    hass.services.async_register(DOMAIN, SERVICE_LIST, list_codes, LIST_SCHEMA, SupportsResponse.ONLY)
+    async_register_admin_service(hass, DOMAIN, SERVICE_ADD, add_code, ADD_SCHEMA, SupportsResponse.OPTIONAL)
+    async_register_admin_service(hass, DOMAIN, SERVICE_UPDATE, update_code, UPDATE_SCHEMA, SupportsResponse.OPTIONAL)
+    async_register_admin_service(hass, DOMAIN, SERVICE_ENABLE, _set_enabled(True), ID_SCHEMA, SupportsResponse.OPTIONAL)
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_DISABLE, _set_enabled(False), ID_SCHEMA, SupportsResponse.OPTIONAL
+    )
+    async_register_admin_service(hass, DOMAIN, SERVICE_DELETE, delete_code, ID_SCHEMA)
+    async_register_admin_service(hass, DOMAIN, SERVICE_LIST, list_codes, LIST_SCHEMA, SupportsResponse.ONLY)

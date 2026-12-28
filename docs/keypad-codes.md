@@ -16,9 +16,12 @@ with the integration, first by hand, then in scripts and automations.
   20 bytes, prefix included.
 - **Code rules**, checked before anything is sent: 6 digits, 1 to 9 only
   (no 0), not starting with "12".
-- **The code is shown once**, in the response of the action that creates or
-  changes it. It never appears in logs, attributes or diagnostics: write it
-  down or send it straight away (see the examples below).
+- **Administrators only.** A script started by a user who is not an
+  administrator is refused; automations still work.
+- **A generated code is shown once**, in the response of the action that
+  creates it: write it down or send it straight away (see the examples
+  below). A code you supply is not sent back. Codes never appear in logs,
+  attributes or diagnostics.
 - **Each action connects to the lock** over Bluetooth, then checks the
   result by reading the code list back. Allow a few seconds. Close the Nuki
   app on nearby phones if the lock does not answer: it accepts one
@@ -141,7 +144,7 @@ data:
   valid_until: "2026-12-31 23:59:00"
 ```
 
-Changing the code itself (the response then returns the new code):
+Changing the code itself (the response does not repeat it):
 
 ```yaml
 action: nuki_ble.update_keypad_code

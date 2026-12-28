@@ -17,9 +17,9 @@ serrure que vous avez peut-être déjà dans Home Assistant via Matter.
 
 ## Fonctions
 
-- **Codes du clavier** : ajouter (la réponse donne l'ID et le code), modifier,
-  activer, désactiver, supprimer et lister, avec dates de validité, jours de la
-  semaine et plage horaire quotidienne.
+- **Codes du clavier** : ajouter (la réponse donne l'ID, et le code s'il a
+  été généré), modifier, activer, désactiver, supprimer et lister, avec dates
+  de validité, jours de la semaine et plage horaire quotidienne.
 - **Événement** `nuki_ble_keypad_action` à chaque utilisation du clavier, codes
   faux compris.
 - **Capteurs** : état de la serrure, capteur de porte, batterie, dernière
@@ -113,7 +113,7 @@ avec plusieurs serrures).
 
 | Action | Description |
 | --- | --- |
-| `nuki_ble.add_keypad_code` | Ajoute un code. `HA-` est ajouté au nom s'il manque. Sans `code`, un code valide est tiré au hasard. Renvoie l'ID et le code. |
+| `nuki_ble.add_keypad_code` | Ajoute un code. `HA-` est ajouté au nom s'il manque. Sans `code`, un code valide est tiré au hasard. Renvoie l'ID, et le code seulement s'il a été généré. |
 | `nuki_ble.update_keypad_code` | Modifie le nom, le code, les dates, les jours ou la plage horaire d'un code `HA-` |
 | `nuki_ble.enable_keypad_code`, `nuki_ble.disable_keypad_code` | Active ou désactive un code `HA-` |
 | `nuki_ble.delete_keypad_code` | Supprime un code `HA-` |
@@ -178,9 +178,12 @@ suivante (au plus tard après l'intervalle de lecture).
 - Aucun déverrouillage ni ouverture, sauf par l'entité serrure, désactivée par
   défaut. Les actions sur les codes ne font jamais bouger la serrure.
 - Les codes qui n'ont pas été créés par l'intégration sont en lecture seule.
-- Les codes ne sont renvoyés que par `add_keypad_code` (et
-  `update_keypad_code` quand le code change). Ils ne sont jamais journalisés ni
-  mis dans les attributs des entités.
+- Les actions sur les codes sont réservées aux administrateurs. Les
+  automatisations fonctionnent toujours ; un script lancé par un utilisateur
+  non administrateur est refusé.
+- Un code n'est renvoyé que par `add_keypad_code`, quand l'intégration l'a
+  généré. Un code que vous fournissez n'est jamais renvoyé. Les codes ne
+  sont jamais journalisés ni mis dans les attributs des entités.
 - Les diagnostics masquent les clés, le PIN, l'adresse, les noms et l'ID Nuki.
 
 ## Dépannage
