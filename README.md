@@ -18,9 +18,9 @@ through Matter.
 
 ## Features
 
-- **Keypad codes**: add (the response gives the ID and the code), update,
-  enable, disable, delete and list them, with validity dates, weekdays and a
-  daily time window.
+- **Keypad codes**: add (the response gives the ID, and the code when it was
+  generated), update, enable, disable, delete and list them, with validity
+  dates, weekdays and a daily time window.
 - **Keypad event** `nuki_ble_keypad_action` for each keypad use, including
   wrong codes.
 - **Sensors**: lock state, door sensor, battery, last action, its trigger and
@@ -108,7 +108,7 @@ locks).
 
 | Action | Description |
 | --- | --- |
-| `nuki_ble.add_keypad_code` | Adds a code. `HA-` is added to the name if missing. Without `code`, a random valid code is generated. Returns the ID and the code. |
+| `nuki_ble.add_keypad_code` | Adds a code. `HA-` is added to the name if missing. Without `code`, a random valid code is generated. Returns the ID, and the code only when it was generated. |
 | `nuki_ble.update_keypad_code` | Changes the name, code, dates, weekdays or daily window of an `HA-` code |
 | `nuki_ble.enable_keypad_code`, `nuki_ble.disable_keypad_code` | Enables or disables an `HA-` code |
 | `nuki_ble.delete_keypad_code` | Deletes an `HA-` code |
@@ -171,8 +171,11 @@ A wrong code does not change the lock state, so it shows up at the next read
 - No unlock or unlatch except through the lock entity, which is disabled by
   default. The keypad code actions never move the lock.
 - Codes not created by the integration are read only.
-- Codes are only returned by `add_keypad_code` (and `update_keypad_code` when
-  the code is changed). They are never logged and never in entity attributes.
+- The keypad code actions require an administrator. Automations still work; a
+  script started by a user who is not an administrator is refused.
+- A code is only returned by `add_keypad_code`, when the integration generated
+  it. A code you supply is never sent back. Codes are never logged and never
+  in entity attributes.
 - Diagnostics mask the keys, the PIN, the address, the names and the Nuki ID.
 
 ## Troubleshooting
