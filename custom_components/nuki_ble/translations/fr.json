@@ -130,7 +130,7 @@
   "services": {
     "add_keypad_code": {
       "name": "Ajouter un code clavier",
-      "description": "Ajoute un code au clavier. Le préfixe HA- est ajouté au nom s'il manque. La réponse contient l'ID et le code.",
+      "description": "Ajoute un code au clavier. Le préfixe HA- est ajouté au nom s'il manque. La réponse contient l'ID, et le code s'il a été généré.",
       "fields": {
         "config_entry_id": {
           "name": "Serrure",

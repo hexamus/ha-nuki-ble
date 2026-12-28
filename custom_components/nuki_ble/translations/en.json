@@ -130,7 +130,7 @@
   "services": {
     "add_keypad_code": {
       "name": "Add keypad code",
-      "description": "Adds a keypad code. The name gets the HA- prefix if it is missing. The response contains the ID and the code.",
+      "description": "Adds a keypad code. The name gets the HA- prefix if it is missing. The response contains the ID, and the code when it was generated.",
       "fields": {
         "config_entry_id": {
           "name": "Lock",
